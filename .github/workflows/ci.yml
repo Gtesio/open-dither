@@ -31,7 +31,12 @@ jobs:
             os: windows-latest
             exe: dither-forge.exe
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout does not support SHA-256 repositories yet, so clone by hand.
+      - name: Checkout
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
+          git log -1 --oneline
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -65,7 +70,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout does not support SHA-256 repositories yet, so clone by hand.
+      - name: Checkout
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
+          git log -1 --oneline
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
