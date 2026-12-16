@@ -104,4 +104,3 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Accent colour selectable in Settings (6 presets + custom, ember orange by default) | ✅ |
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y), drag-and-drop to open, drag to reorder effects | ✅ |
 | Export / Batch window with format cards and per-file batch status | ✅ |
-| Godot wrapper crate (godot-rust / gdext) over `dither-core` | ⬜ |
