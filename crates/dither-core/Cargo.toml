@@ -1,0 +1,21 @@
+[package]
+name = "dither-core"
+description = "GUI-free dithering engine: algorithms, palettes and adjustments on plain RGBA buffers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["serde", "io"]
+# (De)serialise settings and palettes (palette JSON, presets).
+serde = ["dep:serde", "dep:serde_json"]
+# Load/save PNG and JPG via the `image` crate. Hosts that pass raw buffers (e.g. Godot) can disable it.
+io = ["dep:image"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+log = "0.4"
+ab_glyph = "0.2.33"

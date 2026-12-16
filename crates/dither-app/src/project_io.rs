@@ -1,0 +1,394 @@
+//! Project files (`.dforge`) and import of presets and projects from other apps.
+
+use crate::{catalog, logging, App};
+use dither_core::compat::{self, Imported, PRESET_EXT, PROJECT_EXT};
+use dither_core::project::{Project, SourceKind, StillAnimation, EXTENSION};
+use eframe::egui;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// What an import could not bring over, shown in a small window.
+pub struct ImportReport {
+    pub name: String,
+    pub notes: Vec<String>,
+}
+
+impl App {
+    /// Save image/video path, settings and timeline. Asks for a file the first time.
+    pub fn save_project(&mut self, ask: bool) {
+        let path = match (&self.project_path, ask) {
+            (Some(p), false) => p.clone(),
+            _ => {
+                let mut d = rfd::FileDialog::new()
+                    .add_filter("Progetto Dither Forge", &[EXTENSION])
+                    .set_file_name(format!("{}.{EXTENSION}", self.project_name()));
+                if let Some(dir) = &self.prefs.last_open_dir {
+                    d = d.set_directory(dir);
+                }
+                match d.save_file() {
+                    Some(p) => p,
+                    None => return,
+                }
+            }
+        };
+        let project = self.to_project(&path);
+        self.status = match std::fs::write(&path, project.to_json()) {
+            Ok(()) => {
+                self.project_path = Some(path.clone());
+                crate::trf!(
+                    "Progetto salvato in {}",
+                    "Project saved to {}",
+                    path.display()
+                )
+            }
+            Err(e) => crate::trf!(
+                "Impossibile salvare il progetto: {e}",
+                "Can't save the project: {e}"
+            ),
+        };
+    }
+
+    fn project_name(&self) -> String {
+        self.project_path
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .or_else(|| self.source.as_ref().and_then(|s| s.path.file_stem()))
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "progetto".into())
+    }
+
+    fn to_project(&self, path: &Path) -> Project {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let source = self.source.as_ref().map(|s| {
+            // Relative when the media sits next to the project, so the pair can be moved.
+            s.path
+                .strip_prefix(dir)
+                .unwrap_or(&s.path)
+                .to_string_lossy()
+                .into_owned()
+        });
+        let video = self.video.as_ref();
+        Project {
+            name: self.project_name(),
+            source,
+            source_kind: match video {
+                Some(v) if v.still.is_none() => SourceKind::Video,
+                _ => SourceKind::Image,
+            },
+            settings: self.settings.clone(),
+            timeline: video.map(|v| v.timeline.clone()).unwrap_or_default(),
+            still_animation: video.filter(|v| v.still.is_some()).map(|v| StillAnimation {
+                duration: v.info.duration,
+                fps: v.info.fps,
+            }),
+            ..Default::default()
+        }
+    }
+
+    pub fn open_project_dialog(&mut self, ctx: &egui::Context) {
+        let mut d = rfd::FileDialog::new().add_filter("Progetto Dither Forge", &[EXTENSION]);
+        if let Some(dir) = &self.prefs.last_open_dir {
+            d = d.set_directory(dir);
+        }
+        if let Some(p) = d.pick_file() {
+            self.open_project(ctx, &p);
+        }
+    }
+
+    pub fn open_project(&mut self, ctx: &egui::Context, path: &Path) {
+        let project = match std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| Project::from_json(&s))
+        {
+            Ok(p) => p,
+            Err(e) => {
+                self.status = crate::trf!(
+                    "Impossibile aprire il progetto {}: {e}",
+                    "Can't open the project {}: {e}",
+                    path.display()
+                );
+                return;
+            }
+        };
+        log::info!("opening project {}", path.display());
+        let dir = path.parent().unwrap_or(Path::new(""));
+        let media = project.source.as_deref().map(|s| resolve(dir, s));
+        let missing = match &media {
+            Some(m) if m.is_file() || crate::parse_canvas(m).is_some() => {
+                self.load_image(ctx, m.clone());
+                None
+            }
+            Some(m) => Some(m.clone()),
+            None => None,
+        };
+        self.apply_loaded(
+            ctx,
+            project.name.clone(),
+            project.settings,
+            project.timeline,
+            project.still_animation,
+        );
+        self.project_path = Some(path.to_path_buf());
+        self.status = match missing {
+            Some(m) => crate::trf!(
+                "Progetto «{}» aperto, ma il file {} non si trova: aprilo di nuovo",
+                "Project «{}» opened, but the file {} can't be found: open it again",
+                project.name,
+                m.display()
+            ),
+            None => crate::trf!("Progetto «{}» aperto", "Project «{}» opened", project.name),
+        };
+    }
+
+    /// Settings and timeline from a project or an import, on the media already loaded.
+    fn apply_loaded(
+        &mut self,
+        ctx: &egui::Context,
+        name: String,
+        settings: dither_core::Settings,
+        timeline: dither_core::timeline::Timeline,
+        still: Option<StillAnimation>,
+    ) {
+        self.settings = settings;
+        self.preset_name = Some(name);
+        self.family = catalog::identify(&self.settings.algorithm).0;
+        self.selected_effect = None;
+        let animated = still.is_some() || !timeline.tracks.is_empty();
+        let is_clip = self.video.as_ref().is_some_and(|v| v.still.is_none());
+        if animated && !is_clip && self.source.is_some() {
+            let s = still.unwrap_or_default();
+            self.animate_still(ctx, s.duration, s.fps);
+        }
+        if let Some(v) = self.video.as_mut() {
+            if animated || v.still.is_none() {
+                v.timeline = timeline;
+            }
+            v.seek_to = Some(0);
+        }
+        self.request();
+    }
+
+    pub fn import_external_dialog(&mut self, ctx: &egui::Context) {
+        let mut d = rfd::FileDialog::new()
+            .add_filter(
+                crate::i18n::t("Preset e progetti", "Presets and projects"),
+                &[PRESET_EXT, PROJECT_EXT, "json"],
+            )
+            .add_filter("Preset", &[PRESET_EXT])
+            .add_filter(
+                crate::i18n::t("Progetti (archivio zip)", "Projects (zip archive)"),
+                &[PROJECT_EXT],
+            );
+        if let Some(dir) = &self.prefs.last_open_dir {
+            d = d.set_directory(dir);
+        }
+        if let Some(p) = d.pick_file() {
+            self.import_external(ctx, &p);
+        }
+    }
+
+    /// Import a preset (JSON) or a zipped project with its media from another app.
+    pub fn import_external(&mut self, ctx: &egui::Context, path: &Path) {
+        let result = if is_zip(path) {
+            unpack_project(path)
+                .and_then(|(json, root)| compat::import(&json).map(|imp| (imp, Some(root))))
+        } else {
+            std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|json| compat::import(&json))
+                .map(|imp| (imp, None))
+        };
+        let (imported, root) = match result {
+            Ok(r) => r,
+            Err(e) => {
+                self.status = crate::trf!(
+                    "Impossibile importare {}: {e}",
+                    "Can't import {}: {e}",
+                    path.display()
+                );
+                return;
+            }
+        };
+        log::info!(
+            "imported external file {} ({} notes)",
+            path.display(),
+            imported.notes.len()
+        );
+        let Imported {
+            name,
+            settings,
+            timeline,
+            still_animation,
+            media,
+            notes,
+        } = imported;
+        let notes: Vec<String> = notes.iter().map(note_text).collect();
+        if let (Some(root), Some(media)) = (&root, &media) {
+            let m = root.join(media);
+            if m.is_file() {
+                self.load_image(ctx, m);
+            }
+        }
+        self.apply_loaded(ctx, name.clone(), settings, timeline, still_animation);
+        self.project_path = None;
+        self.status = if notes.is_empty() {
+            crate::trf!("Importato «{name}»", "Imported «{name}»")
+        } else {
+            crate::trf!(
+                "Importato «{name}» ({} elementi adattati o non ancora disponibili)",
+                "Imported «{name}» ({} items adapted or not available yet)",
+                notes.len()
+            )
+        };
+        if !notes.is_empty() {
+            self.import_report = Some(ImportReport { name, notes });
+        }
+    }
+}
+
+fn resolve(dir: &Path, s: &str) -> PathBuf {
+    let p = PathBuf::from(s);
+    if p.is_absolute() {
+        if !p.is_file() {
+            // Moved together with the project: look next to it.
+            if let Some(f) = p.file_name() {
+                let near = dir.join(f);
+                if near.is_file() {
+                    return near;
+                }
+            }
+        }
+        p
+    } else {
+        dir.join(p)
+    }
+}
+
+fn is_zip(path: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut magic))
+        .is_ok()
+        && magic == *b"PK\x03\x04"
+}
+
+/// Extract a zipped project archive into the app's data folder. Returns `project.json`
+/// and the folder its media paths are relative to.
+fn unpack_project(path: &Path) -> Result<(String, PathBuf), String> {
+    const MAX_ENTRY: u64 = 1 << 30;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|e| crate::trf!("archivio non valido: {e}", "invalid archive: {e}"))?;
+    let stem: String = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "progetto".into())
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let root = logging::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("imports")
+        .join(stem);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let mut json = None;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let Some(rel) = entry.enclosed_name() else {
+            continue;
+        };
+        if entry.is_dir() || entry.size() > MAX_ENTRY {
+            continue;
+        }
+        if rel == Path::new("project.json") {
+            let mut s = String::new();
+            entry.read_to_string(&mut s).map_err(|e| e.to_string())?;
+            json = Some(s);
+        } else if rel.starts_with("media") {
+            let out = root.join(&rel);
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
+        }
+    }
+    json.map(|j| (j, root)).ok_or_else(|| {
+        crate::i18n::t(
+            "project.json mancante nell'archivio",
+            "project.json missing from the archive",
+        )
+        .into()
+    })
+}
+
+/// An import note in the interface language.
+fn note_text(n: &compat::Note) -> String {
+    use compat::Note as N;
+    if crate::i18n::is_en() {
+        return n.to_string();
+    }
+    match n {
+        N::SimpleModulation(s) => format!("«{s}» importato come modulazione di linee semplice"),
+        N::UnknownAlgorithm(s) => {
+            format!("algoritmo «{s}» non ancora disponibile: uso Floyd–Steinberg")
+        }
+        N::CustomShapes => "forme personalizzate: ricreale da immagine in Forme".into(),
+        N::Subtexture => {
+            "«Subtexture» usa una tessera immagine: scegli un motivo in Effetti → Sottotrama".into()
+        }
+        N::UnknownEffect(s) => format!("effetto «{s}» non ancora disponibile"),
+        N::UnknownAnimation(s) => format!("animazione di «{s}» non ancora disponibile"),
+        N::MultipleLayers => "scena con più livelli: uso solo il primo".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn unpacks_a_project_archive() {
+        let dir = std::env::temp_dir().join(format!("df-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("Prova Uno.{PROJECT_EXT}"));
+        {
+            let f = std::fs::File::create(&path).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            z.start_file("project.json", o).unwrap();
+            z.write_all(b"{\"name\":\"x\"}").unwrap();
+            z.start_file("media/a.png", o).unwrap();
+            z.write_all(b"png").unwrap();
+            z.start_file("../evil.txt", o).unwrap();
+            z.write_all(b"no").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(is_zip(&path));
+        let (json, root) = unpack_project(&path).unwrap();
+        assert_eq!(json, "{\"name\":\"x\"}");
+        assert_eq!(std::fs::read(root.join("media/a.png")).unwrap(), b"png");
+        assert!(!root.parent().unwrap().join("evil.txt").exists());
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn resolves_relative_and_moved_media() {
+        let dir = std::env::temp_dir().join(format!("df-resolve-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("foto.png"), b"x").unwrap();
+        assert_eq!(resolve(&dir, "foto.png"), dir.join("foto.png"));
+        if cfg!(unix) {
+            assert_eq!(resolve(&dir, "/non/esiste/foto.png"), dir.join("foto.png"));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

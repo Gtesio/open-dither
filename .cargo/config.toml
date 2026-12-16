@@ -1,0 +1,4 @@
+# Link the C runtime statically on Windows, so dither-forge.exe runs on a clean PC
+# without installing the Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

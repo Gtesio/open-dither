@@ -1,0 +1,23 @@
+[package]
+name = "dither-app"
+description = "Desktop GUI (egui) for dither-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "dither-forge"
+path = "src/main.rs"
+
+[dependencies]
+dither-core.workspace = true
+eframe = "0.38"
+rfd = "0.18"
+directories = "6"
+sys-locale = "0.3"
+log = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+gif = "0.14.2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

@@ -1,0 +1,572 @@
+//! Bottom timeline in video mode: transport, clip thumbnails and keyframe tracks.
+
+use crate::theme;
+use crate::video::{fmt_time, param_label};
+use crate::widgets;
+use crate::App;
+use dither_core::timeline::{self, Interp, Template};
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+
+const LABEL_W: f32 = 230.0;
+const RULER_H: f32 = 24.0;
+const CLIP_H: f32 = 54.0;
+const ROW_H: f32 = 34.0;
+
+fn interp_label(i: Interp) -> &'static str {
+    match i {
+        Interp::Linear => crate::i18n::t("Lineare", "Linear"),
+        Interp::Smooth => crate::i18n::t("Morbida", "Smooth"),
+        Interp::Step => crate::i18n::t("A gradini", "Stepped"),
+    }
+}
+
+pub fn timeline(app: &mut App, ui: &mut egui::Ui) {
+    if !app.view_is_video() {
+        return;
+    }
+    let frame = egui::Frame::new()
+        .fill(theme::PANEL)
+        .stroke(Stroke::new(1.0, theme::BORDER));
+    egui::Panel::bottom("timeline")
+        .exact_size(250.0)
+        .resizable(false)
+        .frame(frame)
+        .show(ui, |ui| {
+            transport(app, ui);
+            widgets::separator(ui);
+            tracks(app, ui);
+        });
+}
+
+fn transport(app: &mut App, ui: &mut egui::Ui) {
+    let accent = app.accent;
+    let playing = app.video.as_ref().is_some_and(|v| v.playing);
+    let mut toggle = false;
+    let mut applied = false;
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let v = app.video.as_mut().unwrap();
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("⏮").fill(Color32::TRANSPARENT))
+                    .on_hover_text(crate::i18n::t("Vai all'inizio", "Go to start"))
+                    .clicked()
+                {
+                    v.seek_to = Some(0);
+                }
+                let play = egui::Button::new(
+                    RichText::new(if playing { "⏸" } else { "▶" }).color(accent.on),
+                )
+                .fill(accent.base)
+                .corner_radius(7)
+                .min_size(Vec2::new(38.0, 28.0));
+                if ui
+                    .add(play)
+                    .on_hover_text(if playing {
+                        crate::i18n::t("Pausa", "Pause")
+                    } else {
+                        crate::i18n::t("Riproduci", "Play")
+                    })
+                    .clicked()
+                {
+                    toggle = true;
+                }
+                let lp = egui::Button::new(RichText::new("↻").color(if v.looping {
+                    accent.text
+                } else {
+                    theme::TEXT_MUTED
+                }))
+                .fill(if v.looping {
+                    theme::HOVER
+                } else {
+                    Color32::TRANSPARENT
+                });
+                if ui
+                    .add(lp)
+                    .on_hover_text(crate::i18n::t("Ripeti in loop", "Loop"))
+                    .clicked()
+                {
+                    v.looping = !v.looping;
+                }
+                ui.label(RichText::new(fmt_time(v.time())).monospace().size(13.0));
+                ui.label(
+                    RichText::new(format!("/ {}", fmt_time(v.info.duration)))
+                        .monospace()
+                        .size(13.0)
+                        .color(theme::TEXT_MUTED),
+                );
+                ui.label(
+                    RichText::new(crate::trf!(
+                        "fotogramma {} / {}",
+                        "frame {} / {}",
+                        v.frame + 1,
+                        v.info.frames
+                    ))
+                    .size(12.0)
+                    .color(theme::TEXT_FAINT),
+                );
+                if v.still.is_some() {
+                    ui.separator();
+                    let (mut dur, mut fps) = (v.info.duration, v.info.fps);
+                    ui.label(
+                        RichText::new(crate::i18n::t("Durata", "Duration"))
+                            .color(theme::TEXT_MUTED),
+                    )
+                    .on_hover_text(crate::i18n::t(
+                        "Lunghezza dell'animazione dell'immagine",
+                        "Length of the image animation",
+                    ));
+                    let a = ui.add(
+                        egui::DragValue::new(&mut dur)
+                            .range(0.1..=600.0)
+                            .speed(0.05)
+                            .max_decimals(1)
+                            .suffix(" s"),
+                    );
+                    let b = ui.add(
+                        egui::DragValue::new(&mut fps)
+                            .range(1.0..=120.0)
+                            .speed(0.2)
+                            .max_decimals(0)
+                            .suffix(" fps"),
+                    );
+                    if (a.changed() || b.changed()) && (dur != v.info.duration || fps != v.info.fps)
+                    {
+                        v.set_still_timing(dur, fps);
+                    }
+                }
+                ui.separator();
+                ui.menu_button(crate::i18n::t("✨ Modelli", "✨ Templates"), |ui| {
+                    ui.label(
+                        RichText::new(crate::i18n::t(
+                            "Animazioni pronte: sostituiscono solo i valori che animano",
+                            "Ready-made animations: they only replace the values they animate",
+                        ))
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                    );
+                    for t in Template::ALL {
+                        let (name, hint) = template_label(t);
+                        if ui.button(name).on_hover_text(hint).clicked() {
+                            t.apply(&mut app.settings, &mut v.timeline, v.info.frames);
+                            applied = true;
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(crate::i18n::t(
+                    "Animazioni pronte (rivelazione, glitch, flare…)",
+                    "Ready-made animations (reveal, glitch, flare…)",
+                ));
+                ui.label(
+                    RichText::new(crate::i18n::t("Interpolazione", "Interpolation"))
+                        .color(theme::TEXT_MUTED),
+                );
+                egui::ComboBox::from_id_salt("interp")
+                    .selected_text(interp_label(v.timeline.interp))
+                    .width(100.0)
+                    .show_ui(ui, |ui| {
+                        for i in Interp::ALL {
+                            ui.selectable_value(&mut v.timeline.interp, i, interp_label(i));
+                        }
+                    });
+                ui.separator();
+                ui.label(
+                    RichText::new(crate::i18n::t("Pattern ogni", "Pattern every"))
+                        .color(theme::TEXT_MUTED),
+                )
+                .on_hover_text(crate::i18n::t(
+                    "Sposta il pattern del dither nel tempo (0 = fermo)",
+                    "Moves the dither pattern over time (0 = still)",
+                ));
+                ui.add(
+                    egui::DragValue::new(&mut v.timeline.pattern_every)
+                        .range(0..=120)
+                        .suffix(crate::i18n::t(" fot.", " fr.")),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::t("Seed ogni", "Seed every"))
+                        .color(theme::TEXT_MUTED),
+                )
+                .on_hover_text(crate::i18n::t(
+                    "Cambia il seme degli effetti glitch nel tempo (0 = fisso)",
+                    "Changes the seed of glitch effects over time (0 = fixed)",
+                ));
+                ui.add(
+                    egui::DragValue::new(&mut v.timeline.reseed_every)
+                        .range(0..=120)
+                        .suffix(crate::i18n::t(" fot.", " fr.")),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().slider_width = 90.0;
+                    ui.add(egui::Slider::new(&mut v.zoom, 1.0..=8.0).show_value(false));
+                    ui.label(RichText::new("Zoom").color(theme::TEXT_MUTED));
+                });
+            });
+        });
+    if toggle {
+        app.toggle_play();
+    }
+    if applied {
+        app.status = crate::i18n::t(
+            "Modello di animazione applicato",
+            "Animation template applied",
+        )
+        .into();
+        app.request();
+    }
+}
+
+fn template_label(t: Template) -> (&'static str, &'static str) {
+    match t {
+        Template::Reveal => (
+            crate::i18n::t("Rivelazione", "Reveal"),
+            crate::i18n::t("L'immagine emerge dal nero", "The image emerges from black"),
+        ),
+        Template::AsciiReveal => (
+            crate::i18n::t("Rivelazione ASCII", "ASCII reveal"),
+            crate::i18n::t(
+                "Passa ad ASCII e accende i caratteri dal nero",
+                "Switches to ASCII and lights the characters up from black",
+            ),
+        ),
+        Template::FadeOut => (
+            crate::i18n::t("Dissolvenza in chiusura", "Fade out at the end"),
+            crate::i18n::t(
+                "Sfuma al nero nell'ultimo tratto",
+                "Fades to black in the last part",
+            ),
+        ),
+        Template::PixelFocus => (
+            crate::i18n::t("Messa a fuoco a pixel", "Pixel focus"),
+            crate::i18n::t(
+                "Pixel enormi che si risolvono nel dither a piena risoluzione",
+                "Huge pixels that resolve into the full-resolution dither",
+            ),
+        ),
+        Template::GlitchPulse => (
+            crate::i18n::t("Impulso glitch", "Glitch pulse"),
+            crate::i18n::t(
+                "Un'esplosione di glitch JPEG a metà, con semi che cambiano",
+                "A burst of JPEG glitches in the middle, with changing seeds",
+            ),
+        ),
+        Template::ScrollingText => (
+            crate::i18n::t("Testo che scorre", "Scrolling text"),
+            crate::i18n::t(
+                "Passa ad ASCII e fa scorrere i caratteri",
+                "Switches to ASCII and scrolls the characters",
+            ),
+        ),
+        Template::FlareSweep => (
+            crate::i18n::t("Passaggio di flare", "Flare sweep"),
+            crate::i18n::t(
+                "Un lens flare attraversa l'inquadratura",
+                "A lens flare crosses the frame",
+            ),
+        ),
+        Template::LivingLight => (
+            crate::i18n::t("Luce viva", "Living light"),
+            crate::i18n::t(
+                "Anima il tempo di cielo, aurora e particelle dello strumento Luce",
+                "Animates the time of the Light tool's sky, aurora and particles",
+            ),
+        ),
+    }
+}
+
+fn tracks(app: &mut App, ui: &mut egui::Ui) {
+    let settings = app.settings.clone();
+    let accent = app.accent;
+    let is_still = app.video.as_ref().is_some_and(|v| v.still.is_some());
+    let Some(v) = app.video.as_mut() else { return };
+    let last = v.last_frame().max(1) as f32;
+    let paths: Vec<String> = v
+        .timeline
+        .tracks
+        .iter()
+        .filter(|t| !t.keys.is_empty())
+        .map(|t| t.path.clone())
+        .collect();
+    let mut remove_track = None;
+    let mut add_key = None;
+    let mut seek = None;
+    let mut remove_key = None;
+
+    egui::ScrollArea::vertical()
+        .id_salt("tl-v")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                // Labels.
+                ui.vertical(|ui| {
+                    ui.set_width(LABEL_W);
+                    ui.add_space(RULER_H);
+                    label_row(ui, CLIP_H, |ui| {
+                        ui.label(RichText::new("▶").color(theme::TEXT_FAINT));
+                        ui.label(if is_still {
+                            crate::i18n::t("Immagine sorgente", "Source image")
+                        } else {
+                            crate::i18n::t("Clip sorgente", "Source clip")
+                        });
+                    });
+                    for p in &paths {
+                        label_row(ui, ROW_H, |ui| {
+                            ui.label(RichText::new("◆").color(accent.base));
+                            ui.label(param_label(&settings, p)).on_hover_text(p);
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui
+                                    .small_button("✕")
+                                    .on_hover_text(crate::i18n::t("Rimuovi l'animazione", "Remove the animation"))
+                                    .clicked()
+                                {
+                                    remove_track = Some(p.clone());
+                                }
+                                if ui
+                                    .small_button("◆")
+                                    .on_hover_text(crate::i18n::t("Keyframe al fotogramma corrente", "Keyframe at the current frame"))
+                                    .clicked()
+                                {
+                                    add_key = Some(p.clone());
+                                }
+                            });
+                        });
+                    }
+                    label_row(ui, ROW_H, |ui| {
+                        let mode_ok = |p: &str| match settings.mode {
+                            dither_core::Mode::Dither => !p.starts_with("/ascii") && !p.starts_with("/shapes"),
+                            dither_core::Mode::Ascii => !p.starts_with("/algorithm") && !p.starts_with("/shapes") && p != "/scale",
+                            dither_core::Mode::Shapes => !p.starts_with("/algorithm") && !p.starts_with("/ascii") && p != "/scale",
+                            dither_core::Mode::Clean => !p.starts_with("/algorithm") && !p.starts_with("/ascii") && !p.starts_with("/shapes") && p != "/scale",
+                        };
+                        let rank = |p: &str| match p.split('/').nth(1) {
+                            Some("algorithm" | "ascii" | "shapes" | "light") => 0,
+                            Some("scale") => 1,
+                            Some("adjustments") => 2,
+                            _ => 3,
+                        };
+                        let mut candidates: Vec<String> = timeline::animatable(&settings)
+                            .into_iter()
+                            .filter(|p| !paths.contains(p) && mode_ok(p))
+                            .collect();
+                        candidates.sort_by_key(|p| rank(p));
+                        ui.menu_button(
+                            RichText::new(crate::i18n::t("+ Anima un parametro", "+ Animate a parameter")).color(accent.text),
+                            |ui| {
+                                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                                    for p in candidates {
+                                        if ui.button(param_label(&settings, &p)).clicked() {
+                                            add_key = Some(p);
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            },
+                        )
+                        .response
+                        .on_hover_text(
+                            crate::i18n::t("Dopo il primo keyframe, cambiare il valore in un altro fotogramma aggiunge un keyframe", "After the first keyframe, changing the value on another frame adds a keyframe"),
+                        );
+                    });
+                });
+                // Track area.
+                let rows_h = RULER_H + CLIP_H + ROW_H * (paths.len() + 1) as f32;
+                egui::ScrollArea::horizontal()
+                    .id_salt("tl-h")
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let width = (ui.available_width() - 16.0) * v.zoom;
+                        let (rect, resp) = ui.allocate_exact_size(
+                            Vec2::new(width + 16.0, rows_h),
+                            Sense::click_and_drag(),
+                        );
+                        let x0 = rect.left() + 8.0;
+                        let x_of = |f: f32| x0 + f / last * width;
+                        let p = ui.painter_at(rect);
+                        // Ruler.
+                        let fps = v.info.fps as f32;
+                        let secs = v.info.duration.max(0.01) as f32;
+                        let step = [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0]
+                            .into_iter()
+                            .find(|s| width / (secs / s) >= 70.0)
+                            .unwrap_or(120.0);
+                        let mut s = 0.0;
+                        while s <= secs {
+                            let x = x_of(s * fps);
+                            p.vline(
+                                x,
+                                rect.top()..=rect.top() + RULER_H,
+                                Stroke::new(1.0, theme::BORDER),
+                            );
+                            p.text(
+                                Pos2::new(x + 4.0, rect.top() + 6.0),
+                                egui::Align2::LEFT_TOP,
+                                format!("{s}s"),
+                                egui::FontId::monospace(10.0),
+                                theme::TEXT_FAINT,
+                            );
+                            s += step;
+                        }
+                        // Clip thumbnails.
+                        let clip = Rect::from_min_max(
+                            Pos2::new(x0, rect.top() + RULER_H + 6.0),
+                            Pos2::new(x0 + width, rect.top() + RULER_H + CLIP_H - 6.0),
+                        );
+                        p.rect_filled(clip, 6.0, theme::APP_BG);
+                        let n = v.thumbs.len().max(1);
+                        let tw = clip.width() / n as f32;
+                        for (i, t) in v.thumbs.iter().enumerate() {
+                            if let Some(t) = t {
+                                let r = Rect::from_min_size(
+                                    Pos2::new(clip.left() + i as f32 * tw, clip.top()),
+                                    Vec2::new(tw, clip.height()),
+                                );
+                                // Fill the tile without stretching: crop the middle.
+                                let [w, h] = t.resolution();
+                                let (ai, at) = (w as f32 / h.max(1) as f32, r.width() / r.height());
+                                let uv = if ai > at {
+                                    let k = at / ai / 2.0;
+                                    Rect::from_min_max(Pos2::new(0.5 - k, 0.0), Pos2::new(0.5 + k, 1.0))
+                                } else {
+                                    let k = ai / at / 2.0;
+                                    Rect::from_min_max(Pos2::new(0.0, 0.5 - k), Pos2::new(1.0, 0.5 + k))
+                                };
+                                p.image(t.id(), r, uv, Color32::WHITE);
+                            }
+                        }
+                        p.rect_stroke(
+                            clip,
+                            6.0,
+                            Stroke::new(1.0, Color32::from_rgb(0x3A, 0x3A, 0x44)),
+                            egui::StrokeKind::Outside,
+                        );
+                        // Keyframes.
+                        let mut y = rect.top() + RULER_H + CLIP_H;
+                        for path in &paths {
+                            p.hline(rect.x_range(), y, Stroke::new(1.0, Color32::from_rgb(0x1F, 0x1F, 0x26)));
+                            let cy = y + ROW_H / 2.0;
+                            if let Some(t) = v.timeline.track(path) {
+                                // Value curve, normalised to the row.
+                                let (lo, hi) = t.keys.iter().fold((f64::MAX, f64::MIN), |(a, b), k| {
+                                    (a.min(k.value), b.max(k.value))
+                                });
+                                if t.keys.len() > 1 {
+                                    let span = (hi - lo).max(1e-9);
+                                    let pts: Vec<Pos2> = (0..=80)
+                                        .map(|i| {
+                                            let f = i as f32 / 80.0 * last;
+                                            let val = t.value_at(f as f64, v.timeline.interp).unwrap_or(lo);
+                                            let ny = 1.0 - ((val - lo) / span) as f32;
+                                            Pos2::new(x_of(f), y + 6.0 + ny * (ROW_H - 12.0))
+                                        })
+                                        .collect();
+                                    p.add(egui::Shape::line(
+                                        pts,
+                                        Stroke::new(1.5, accent.base.gamma_multiply(0.45)),
+                                    ));
+                                }
+                                for k in &t.keys {
+                                    let c = Pos2::new(x_of(k.frame as f32), cy);
+                                    let on = k.frame == v.frame;
+                                    let d = 6.0;
+                                    p.add(egui::Shape::convex_polygon(
+                                        vec![
+                                            c + Vec2::new(0.0, -d),
+                                            c + Vec2::new(d, 0.0),
+                                            c + Vec2::new(0.0, d),
+                                            c + Vec2::new(-d, 0.0),
+                                        ],
+                                        if on { theme::TEXT } else { accent.base },
+                                        Stroke::new(1.0, theme::PANEL),
+                                    ));
+                                    let hit = Rect::from_center_size(c, Vec2::splat(14.0));
+                                    let kr = ui.interact(
+                                        hit,
+                                        ui.scope_id().with((path, k.frame)),
+                                        Sense::click(),
+                                    );
+                                    if kr.clicked() {
+                                        seek = Some(k.frame);
+                                    }
+                                    if kr.secondary_clicked() {
+                                        remove_key = Some((path.clone(), k.frame));
+                                    }
+                                    kr.on_hover_text(crate::trf!(
+                                        "Fotogramma {} · {:.3}\nClic: vai · tasto destro: elimina", "Frame {} · {:.3}\nClick: go · right-click: delete",
+                                        k.frame + 1,
+                                        k.value
+                                    ));
+                                }
+                            }
+                            y += ROW_H;
+                        }
+                        // Playhead.
+                        let px = x_of(v.frame as f32);
+                        p.vline(px, rect.y_range(), Stroke::new(2.0, Color32::from_rgb(0xFC, 0xEE, 0xC8)));
+                        p.add(egui::Shape::convex_polygon(
+                            vec![
+                                Pos2::new(px - 6.0, rect.top()),
+                                Pos2::new(px + 6.0, rect.top()),
+                                Pos2::new(px, rect.top() + 10.0),
+                            ],
+                            Color32::from_rgb(0xFC, 0xEE, 0xC8),
+                            Stroke::NONE,
+                        ));
+                        // Scrub on the ruler and clip rows.
+                        if let Some(pos) = resp.interact_pointer_pos() {
+                            if (resp.clicked() || resp.dragged())
+                                && pos.y < rect.top() + RULER_H + CLIP_H
+                            {
+                                let f = ((pos.x - x0) / width * last).round().clamp(0.0, last);
+                                if f as u32 != v.frame {
+                                    seek = Some(f as u32);
+                                }
+                            }
+                        }
+                    });
+            });
+        });
+
+    let frame = v.frame;
+    if let Some(p) = remove_track {
+        v.timeline.tracks.retain(|t| t.path != p);
+    }
+    if let Some((p, f)) = remove_key {
+        v.timeline.track_mut(&p).remove(f);
+        v.timeline.tracks.retain(|t| !t.keys.is_empty());
+    }
+    if let Some(p) = add_key {
+        if let Some(val) = timeline::get(&settings, &p) {
+            v.timeline.track_mut(&p).set(frame, val);
+        }
+    }
+    if let Some(f) = seek {
+        v.playing = false;
+        v.seek_to = Some(f);
+    }
+}
+
+fn label_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(LABEL_W, h), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top(),
+        Stroke::new(1.0, Color32::from_rgb(0x1F, 0x1F, 0x26)),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 6.0;
+    add(&mut child);
+    ui.painter().vline(
+        rect.right(),
+        rect.y_range(),
+        Stroke::new(1.0, theme::BORDER),
+    );
+}

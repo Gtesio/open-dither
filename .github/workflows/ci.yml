@@ -1,0 +1,91 @@
+name: CI
+
+# CI runs only when code lands on main (or by hand from the Actions tab), not on
+# every PR push, to keep queue times down. Doc-only changes don't trigger it.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+# A newer push to main cancels a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            exe: dither-forge
+          - name: Windows
+            os: windows-latest
+            exe: dither-forge.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libwayland-dev
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Core builds without optional features (for embedding, e.g. Godot)
+        run: cargo build -p dither-core --no-default-features
+      - name: Release build
+        run: cargo build --release -p dither-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dither-forge-${{ runner.os }}
+          path: target/release/${{ matrix.exe }}
+
+  # Every green build of main replaces the "latest" pre-release, so the newest
+  # portable Windows .exe (and the Linux build) can be downloaded from Releases.
+  release:
+    name: Publish "latest" release
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package
+        run: |
+          set -e
+          mkdir -p dist win linux
+          cp artifacts/dither-forge-Windows/dither-forge.exe win/
+          cp packaging/LEGGIMI-Windows.txt LICENSE win/
+          (cd win && zip -q -9 ../dist/dither-forge-windows-x64.zip *)
+          cp artifacts/dither-forge-Linux/dither-forge linux/
+          chmod +x linux/dither-forge
+          cp packaging/LEGGIMI-Linux.txt LICENSE linux/
+          tar -C linux -czf dist/dither-forge-linux-x64.tar.gz .
+          ls -l dist
+      - name: Replace the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "Ultima versione (main, ${GITHUB_SHA::7})" \
+            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Per i video metti ffmpeg.exe e ffprobe.exe nella stessa cartella."

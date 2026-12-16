@@ -1,0 +1,18 @@
+Dither Forge per Windows (versione portatile)
+=============================================
+
+Non serve installare nulla: estrai lo zip in una cartella qualsiasi e fai doppio
+clic su dither-forge.exe.
+
+Windows potrebbe mostrare "Windows ha protetto il PC" perché il programma non è
+firmato: clicca "Ulteriori informazioni" e poi "Esegui comunque".
+
+Video (facoltativo)
+-------------------
+Per aprire ed esportare video servono ffmpeg.exe e ffprobe.exe. Scaricali (per
+esempio la build "release essentials" da https://www.gyan.dev/ffmpeg/builds/) e
+copiali nella stessa cartella di dither-forge.exe. Le immagini funzionano anche
+senza.
+
+Impostazioni, libreria palette e log sono salvati in
+%APPDATA%\dither-forge\ .
