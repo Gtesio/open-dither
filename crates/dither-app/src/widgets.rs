@@ -179,12 +179,8 @@ pub fn slider_f32(
     fmt: impl Fn(f32) -> String,
 ) -> bool {
     value_line(ui, label, &fmt(*value));
-    let r = full_slider(ui, egui::Slider::new(value, range));
-    if r.double_clicked() {
-        *value = default;
-        return true;
-    }
-    r.changed()
+    let r = full_slider(ui, egui::Slider::new(&mut *value, range));
+    reset_on_double_click(&r, value, default) || r.changed()
 }
 
 pub fn slider_u32(
@@ -196,12 +192,35 @@ pub fn slider_u32(
     fmt: impl Fn(u32) -> String,
 ) -> bool {
     value_line(ui, label, &fmt(*value));
-    let r = full_slider(ui, egui::Slider::new(value, range));
-    if r.double_clicked() {
+    let r = full_slider(ui, egui::Slider::new(&mut *value, range));
+    reset_on_double_click(&r, value, default) || r.changed()
+}
+
+/// Puts `value` back to `default` when the widget behind `r` was double-clicked.
+/// Returns true if the value was reset.
+///
+/// `egui::Slider` only senses drags, so `Response::double_clicked` never fires on it:
+/// look at the pointer instead.
+pub fn reset_on_double_click<T: PartialEq + Copy>(r: &Response, value: &mut T, default: T) -> bool {
+    let double = r.contains_pointer()
+        && r.ctx.input(|i| {
+            i.pointer
+                .button_double_clicked(egui::PointerButton::Primary)
+        });
+    if double && *value != default {
         *value = default;
+        r.ctx.request_repaint();
         return true;
     }
-    r.changed()
+    false
+}
+
+/// Hover hint shown on every slider that resets on double-click.
+pub fn reset_hint(r: Response) -> Response {
+    r.on_hover_text(crate::i18n::t(
+        "Doppio clic per ripristinare",
+        "Double-click to reset",
+    ))
 }
 
 fn value_line(ui: &mut Ui, label: &str, value: &str) {
@@ -215,12 +234,7 @@ fn value_line(ui: &mut Ui, label: &str, value: &str) {
 
 fn full_slider(ui: &mut Ui, slider: egui::Slider) -> Response {
     ui.spacing_mut().slider_width = ui.available_width();
-    let r = ui
-        .add(slider.show_value(false))
-        .on_hover_text(crate::i18n::t(
-            "Doppio clic per ripristinare",
-            "Double-click to reset",
-        ));
+    let r = reset_hint(ui.add(slider.show_value(false)));
     ui.add_space(4.0);
     r
 }
@@ -430,4 +444,53 @@ pub fn curve_editor(ui: &mut Ui, accent: Accent, curve: &mut Vec<[f32; 2]>) -> b
     );
     ui.add_space(4.0);
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, t: f64, events: Vec<egui::Event>, value: &mut f32) -> bool {
+        let input = egui::RawInput {
+            time: Some(t),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(400.0, 300.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut changed = false;
+        let mut out = ctx.run_ui(input, |ui| {
+            changed = slider_f32(ui, "x", value, 0.0..=10.0, 3.0, |v| v.to_string());
+        });
+        out.textures_delta.clear();
+        changed
+    }
+
+    fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn double_click_resets_slider() {
+        let ctx = egui::Context::default();
+        let mut v = 8.0;
+        frame(&ctx, 0.0, vec![], &mut v);
+        // The slider sits under the label line, near the top left; aim inside it.
+        let pos = egui::pos2(60.0, 30.0);
+        frame(&ctx, 0.1, vec![egui::Event::PointerMoved(pos)], &mut v);
+        frame(&ctx, 0.2, vec![press(pos, true)], &mut v);
+        frame(&ctx, 0.25, vec![press(pos, false)], &mut v);
+        assert_ne!(v, 8.0, "a single click moves the handle");
+        frame(&ctx, 0.3, vec![press(pos, true)], &mut v);
+        let changed = frame(&ctx, 0.35, vec![press(pos, false)], &mut v);
+        assert!(changed);
+        assert_eq!(v, 3.0);
+    }
 }
