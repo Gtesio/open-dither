@@ -202,7 +202,10 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().slider_width = 90.0;
-                    ui.add(egui::Slider::new(&mut v.zoom, 1.0..=8.0).show_value(false));
+                    let r = crate::widgets::reset_hint(
+                        ui.add(egui::Slider::new(&mut v.zoom, 1.0..=8.0).show_value(false)),
+                    );
+                    crate::widgets::reset_on_double_click(&r, &mut v.zoom, 1.0);
                     ui.label(RichText::new("Zoom").color(theme::TEXT_MUTED));
                 });
             });
