@@ -1,0 +1,410 @@
+//! Application state and the preview render requests.
+
+use crate::batch::BatchJob;
+use crate::history::History;
+use crate::library::Library;
+use crate::media::parse_canvas;
+use crate::prefs::Prefs;
+use crate::theme::{self, Accent};
+use crate::worker::{Job, Worker};
+use crate::{catalog, commands, logging, palette_editor, project_io, ui_algo, video};
+use dither_core::io;
+use dither_core::{Image, Settings};
+use eframe::egui;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// How much the live preview is reduced to stay responsive. Export is always full size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PreviewQuality {
+    Low,
+    Medium,
+    Full,
+}
+
+impl PreviewQuality {
+    /// Longest side of the preview, in pixels.
+    pub fn max_side(self) -> Option<u32> {
+        match self {
+            PreviewQuality::Low => Some(800),
+            PreviewQuality::Medium => Some(1600),
+            PreviewQuality::Full => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Compare {
+    Split,
+    Original,
+    Result,
+}
+
+/// Left rail tools. Derived from the settings (mode and algorithm), see [`App::tool`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Dither,
+    Ascii,
+    Shapes,
+    Woodcut,
+    Light,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Png,
+    Jpg,
+    Svg,
+    Txt,
+    Mp4,
+    Gif,
+    Sequence,
+}
+
+impl ExportFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            ExportFormat::Png => "PNG",
+            ExportFormat::Jpg => "JPG",
+            ExportFormat::Svg => "SVG",
+            ExportFormat::Txt => "TXT",
+            ExportFormat::Mp4 => "MP4",
+            ExportFormat::Gif => "GIF",
+            ExportFormat::Sequence => crate::i18n::t("sequenza PNG", "PNG sequence"),
+        }
+    }
+    pub fn ext(self) -> &'static str {
+        match self {
+            ExportFormat::Png => "png",
+            ExportFormat::Jpg => "jpg",
+            ExportFormat::Svg => "svg",
+            ExportFormat::Txt => "txt",
+            ExportFormat::Mp4 => "mp4",
+            ExportFormat::Gif => "gif",
+            ExportFormat::Sequence => "png",
+        }
+    }
+    pub fn is_video(self) -> bool {
+        matches!(
+            self,
+            ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::Sequence
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DialogTab {
+    Export,
+    Batch,
+}
+
+pub struct Source {
+    pub path: PathBuf,
+    pub full: Arc<Image>,
+    /// Reduced copy used for the preview, with its reduction factor.
+    pub preview: Arc<Image>,
+    pub factor: u32,
+}
+
+pub struct App {
+    pub worker: Worker,
+    pub library: Library,
+    pub settings: Settings,
+    pub source: Option<Source>,
+    pub quality: PreviewQuality,
+    /// Bumped on every change; results from older generations are ignored.
+    pub generation: u64,
+    pub shown_generation: u64,
+    pub last_millis: u128,
+    pub tex_result: Option<egui::TextureHandle>,
+    pub tex_original: Option<egui::TextureHandle>,
+    pub compare: Compare,
+    /// Split position, 0..1 of the image width.
+    pub split: f32,
+    /// None = fit to window.
+    pub zoom: Option<f32>,
+    pub fit_zoom: f32,
+    pub algo: ui_algo::Browser,
+    /// Command palette (Ctrl+K).
+    pub palette: commands::Palette,
+    /// Top left corner of the inspector, where pop-overs attach.
+    pub inspector_left_top: egui::Pos2,
+    pub selected_effect: Option<usize>,
+    pub selected_light: Option<usize>,
+    /// The Light tool is open (light layers work with every render mode).
+    pub light_focus: bool,
+    pub selected_swatch: usize,
+    pub extract_count: usize,
+    pub status: String,
+    pub prefs: Prefs,
+    pub accent: Accent,
+    pub history: History,
+    pub preset_name: Option<String>,
+    /// Where the current project was last saved/opened (Ctrl+S writes there).
+    pub project_path: Option<PathBuf>,
+    pub import_report: Option<project_io::ImportReport>,
+    // Dialogs.
+    pub show_settings: bool,
+    pub show_dialog: bool,
+    pub palette_editor: Option<palette_editor::PaletteEditor>,
+    pub video: Option<video::VideoState>,
+    /// Top-bar mode: true = Video (needs a loaded clip).
+    pub view_video: bool,
+    pub ffmpeg_ok: Option<bool>,
+    pub video_opts: VideoExportUi,
+    pub dialog_tab: DialogTab,
+    pub export_format: ExportFormat,
+    pub export_scale: u32,
+    pub svg_ink_only: bool,
+    pub export_path: String,
+    pub crash_notice: Option<PathBuf>,
+    pub batch_input: Option<PathBuf>,
+    pub batch_output: Option<PathBuf>,
+    pub batch_format: io::BatchFormat,
+    pub batch: Option<BatchJob>,
+    /// Last status line written to the log, so each message is logged once.
+    logged_status: String,
+}
+
+/// Options of the video export, kept between exports.
+pub struct VideoExportUi {
+    pub crf: u32,
+    pub full_chroma: bool,
+    pub keep_audio: bool,
+    pub gif_fps: f64,
+}
+
+impl Default for VideoExportUi {
+    fn default() -> Self {
+        Self {
+            crf: 16,
+            full_chroma: false,
+            keep_audio: true,
+            gif_fps: 15.0,
+        }
+    }
+}
+
+impl App {
+    /// The rail tool matching the current settings.
+    pub fn tool(&self) -> Tool {
+        if self.light_focus {
+            return Tool::Light;
+        }
+        match self.settings.mode {
+            dither_core::Mode::Clean => Tool::Light,
+            dither_core::Mode::Ascii => Tool::Ascii,
+            dither_core::Mode::Shapes => Tool::Shapes,
+            dither_core::Mode::Dither => match self.settings.algorithm {
+                dither_core::Algorithm::Woodcut { .. } => Tool::Woodcut,
+                _ => Tool::Dither,
+            },
+        }
+    }
+
+    pub fn set_tool(&mut self, tool: Tool) {
+        use dither_core::Mode;
+        let is_woodcut = matches!(
+            self.settings.algorithm,
+            dither_core::Algorithm::Woodcut { .. }
+        );
+        self.light_focus = tool == Tool::Light;
+        match tool {
+            Tool::Light => {}
+            Tool::Ascii => self.settings.mode = Mode::Ascii,
+            Tool::Shapes => self.settings.mode = Mode::Shapes,
+            Tool::Woodcut => {
+                self.settings.mode = Mode::Dither;
+                if !is_woodcut {
+                    self.settings.algorithm =
+                        catalog::woodcut(dither_core::dither::WoodcutStyle::Parallel);
+                }
+            }
+            Tool::Dither => {
+                self.settings.mode = Mode::Dither;
+                if is_woodcut {
+                    self.settings.algorithm = dither_core::Algorithm::default();
+                }
+            }
+        }
+        // Formats that only make sense for one tool.
+        if self.export_format == ExportFormat::Txt && tool != Tool::Ascii {
+            self.export_format = ExportFormat::Png;
+        }
+    }
+    pub fn new(ctx: &egui::Context, prefs: Prefs) -> Self {
+        let crash_notice = logging::take_unseen_crash();
+        if let Some(c) = &crash_notice {
+            log::warn!("previous run crashed, report at {}", c.display());
+        }
+        let accent = Accent::new(prefs.accent.map_or(theme::default_accent(), |c| {
+            egui::Color32::from_rgb(c[0], c[1], c[2])
+        }));
+        theme::apply(ctx, accent);
+        let settings = Settings::default();
+        Self {
+            worker: Worker::spawn(ctx.clone()),
+            library: Library::load(),
+            history: History::new(&settings),
+            settings,
+            source: None,
+            quality: PreviewQuality::Medium,
+            generation: 0,
+            shown_generation: 0,
+            last_millis: 0,
+            tex_result: None,
+            tex_original: None,
+            compare: Compare::Split,
+            split: 0.5,
+            zoom: None,
+            fit_zoom: 1.0,
+            algo: ui_algo::Browser::default(),
+            palette: commands::Palette::default(),
+            inspector_left_top: egui::Pos2::ZERO,
+            selected_effect: None,
+            selected_light: None,
+            light_focus: false,
+            selected_swatch: 0,
+            extract_count: 8,
+            status: crate::i18n::t("Pronto", "Ready").into(),
+            prefs,
+            accent,
+            preset_name: None,
+            project_path: None,
+            import_report: None,
+            show_settings: false,
+            show_dialog: false,
+            palette_editor: None,
+            video: None,
+            view_video: false,
+            ffmpeg_ok: None,
+            video_opts: VideoExportUi::default(),
+            dialog_tab: DialogTab::Export,
+            export_format: ExportFormat::Png,
+            export_scale: 1,
+            svg_ink_only: false,
+            export_path: String::new(),
+            crash_notice,
+            batch_input: None,
+            batch_output: None,
+            batch_format: io::BatchFormat::Png,
+            batch: None,
+            logged_status: String::new(),
+        }
+    }
+
+    pub fn set_accent(&mut self, ctx: &egui::Context, c: egui::Color32) {
+        self.accent = Accent::new(c);
+        self.prefs.accent = if c == theme::default_accent() {
+            None
+        } else {
+            Some([c.r(), c.g(), c.b()])
+        };
+        self.prefs.save();
+        theme::apply(ctx, self.accent);
+    }
+
+    pub fn rebuild_preview_source(&mut self) {
+        if self.video.is_some() {
+            self.redecode_video_frame();
+            return;
+        }
+        let Some(src) = &mut self.source else { return };
+        let long = src.full.width().max(src.full.height());
+        let factor = self
+            .quality
+            .max_side()
+            .map_or(1, |m| long.div_ceil(m))
+            .max(1);
+        src.factor = factor;
+        src.preview = if factor > 1 {
+            Arc::new(src.full.downscale(factor))
+        } else {
+            src.full.clone()
+        };
+    }
+
+    /// Queue a new preview render with the current settings.
+    pub fn request(&mut self) {
+        let Some(src) = &self.source else { return };
+        self.generation += 1;
+        let mut settings = self.settings.clone();
+        // Keep the look of the pixel scale on a reduced preview.
+        let f = src.factor as f32;
+        settings.scale = (settings.scale as f32 / f).round().max(1.0) as u32;
+        settings.shapes.cell = (settings.shapes.cell as f32 / f).round().max(3.0) as u32;
+        if let dither_core::Algorithm::Woodcut {
+            spacing, smoothing, ..
+        } = &mut settings.algorithm
+        {
+            *spacing /= f;
+            *smoothing /= f;
+        }
+        // Characters need real pixels to stay readable: ASCII always renders at full size.
+        let source = if settings.mode == dither_core::Mode::Ascii {
+            src.full.clone()
+        } else {
+            src.preview.clone()
+        };
+        let temporal = match &self.video {
+            Some(v) if self.view_video => Some((Arc::new(v.timeline.clone()), v.frame)),
+            _ => None,
+        };
+        self.worker.submit(Job {
+            generation: self.generation,
+            source,
+            settings,
+            temporal,
+        });
+    }
+
+    /// A preview render is pending.
+    pub fn busy(&self) -> bool {
+        self.generation != self.shown_generation
+    }
+
+    pub fn base_name(&self) -> String {
+        self.source
+            .as_ref()
+            .and_then(|s| s.path.file_stem())
+            .map(|s| format!("{}-dither", s.to_string_lossy()))
+            .unwrap_or_else(|| "dither".into())
+    }
+
+    pub fn file_label(&self) -> Option<(String, String)> {
+        self.source.as_ref().map(|s| {
+            (
+                if parse_canvas(&s.path).is_some() {
+                    crate::i18n::t("Nuova tela", "New canvas").to_string()
+                } else {
+                    s.path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                },
+                format!("{}×{}", s.full.width(), s.full.height()),
+            )
+        })
+    }
+
+    pub fn log_status(&mut self) {
+        if self.status != self.logged_status {
+            let lower = self.status.to_lowercase();
+            if [
+                "impossibile",
+                crate::i18n::t("non riusc", "failed"),
+                "errore",
+                "crash",
+                "fallit",
+            ]
+            .iter()
+            .any(|w| lower.contains(w))
+            {
+                log::warn!("{}", self.status);
+            } else {
+                log::info!("{}", self.status);
+            }
+            self.logged_status = self.status.clone();
+        }
+    }
+}

@@ -164,13 +164,13 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         app.palette.toggle();
                     }
                     let redo = ui
-                        .add_enabled(!app.redo.is_empty(), icon_button("↷"))
+                        .add_enabled(app.history.can_redo(), icon_button("↷"))
                         .on_hover_text(crate::i18n::t("Ripeti (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)"));
                     if redo.clicked() {
                         app.redo();
                     }
                     let undo = ui
-                        .add_enabled(!app.undo.is_empty(), icon_button("↶"))
+                        .add_enabled(app.history.can_undo(), icon_button("↶"))
                         .on_hover_text(crate::i18n::t("Annulla (Ctrl+Z)", "Undo (Ctrl+Z)"));
                     if undo.clicked() {
                         app.undo();

@@ -259,7 +259,7 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::floating().show(ui, |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        if app.busy {
+                        if app.busy() {
                             ui.add(egui::Spinner::new().size(10.0).color(app.accent.base));
                             ui.label(
                                 RichText::new(crate::i18n::t("Elaborazione…", "Processing…"))

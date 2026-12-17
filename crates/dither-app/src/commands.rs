@@ -4,7 +4,7 @@
 use crate::catalog;
 use crate::{theme, App, Compare, DialogTab, PreviewQuality, Tool};
 use dither_core::effects::{Effect, Layer};
-use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Stroke, Vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cmd {
@@ -42,12 +42,55 @@ pub struct Item {
     pub shortcut: &'static str,
 }
 
-fn item(cmd: Cmd, group: &'static str, label: impl Into<String>, shortcut: &'static str) -> Item {
+fn item(cmd: Cmd, group: &'static str, label: impl Into<String>) -> Item {
     Item {
         cmd,
         label: label.into(),
         group,
-        shortcut,
+        shortcut: KEYS.iter().find(|k| k.0 == cmd).map_or("", |k| k.2),
+    }
+}
+
+const CTRL: Modifiers = Modifiers::COMMAND;
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+
+/// Keyboard shortcuts, the ones with more modifiers first (Ctrl+Z also matches
+/// Ctrl+Shift+Z). The first one of a command is shown in the menus.
+const KEYS: [(Cmd, KeyboardShortcut, &str); 7] = [
+    (
+        Cmd::SaveProjectAs,
+        KeyboardShortcut::new(CTRL_SHIFT, Key::S),
+        "Ctrl+Shift+S",
+    ),
+    (
+        Cmd::Redo,
+        KeyboardShortcut::new(CTRL_SHIFT, Key::Z),
+        "Ctrl+Shift+Z",
+    ),
+    (Cmd::Redo, KeyboardShortcut::new(CTRL, Key::Y), "Ctrl+Y"),
+    (
+        Cmd::SaveProject,
+        KeyboardShortcut::new(CTRL, Key::S),
+        "Ctrl+S",
+    ),
+    (Cmd::Undo, KeyboardShortcut::new(CTRL, Key::Z), "Ctrl+Z"),
+    (
+        Cmd::OpenImage,
+        KeyboardShortcut::new(CTRL, Key::O),
+        "Ctrl+O",
+    ),
+    (Cmd::Export, KeyboardShortcut::new(CTRL, Key::E), "Ctrl+E"),
+];
+
+/// Run the commands whose shortcut was pressed; Ctrl+K toggles the command palette.
+pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
+    if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(CTRL, Key::K))) {
+        app.palette.toggle();
+    }
+    for (cmd, key, _) in KEYS {
+        if ctx.input_mut(|i| i.consume_shortcut(&key)) && enabled(app, cmd) {
+            run(app, ctx, cmd);
+        }
     }
 }
 
@@ -61,119 +104,78 @@ pub fn all() -> Vec<Item> {
     let fx = t("Aggiungi effetto", "Add effect");
     let alg = t("Algoritmo", "Algorithm");
     let mut v = vec![
-        item(
-            Cmd::OpenImage,
-            file,
-            t("Apri immagine…", "Open image…"),
-            "Ctrl+O",
-        ),
-        item(Cmd::OpenVideo, file, t("Apri video…", "Open video…"), ""),
-        item(
-            Cmd::OpenProject,
-            file,
-            t("Apri progetto…", "Open project…"),
-            "",
-        ),
-        item(
-            Cmd::SaveProject,
-            file,
-            t("Salva progetto", "Save project"),
-            "Ctrl+S",
-        ),
+        item(Cmd::OpenImage, file, t("Apri immagine…", "Open image…")),
+        item(Cmd::OpenVideo, file, t("Apri video…", "Open video…")),
+        item(Cmd::OpenProject, file, t("Apri progetto…", "Open project…")),
+        item(Cmd::SaveProject, file, t("Salva progetto", "Save project")),
         item(
             Cmd::SaveProjectAs,
             file,
             t("Salva progetto con nome…", "Save project as…"),
-            "Ctrl+Shift+S",
         ),
         item(
             Cmd::ImportExternal,
             file,
             t("Importa preset esterno…", "Import external preset…"),
-            "",
         ),
-        item(Cmd::Export, file, t("Esporta…", "Export…"), "Ctrl+E"),
+        item(Cmd::Export, file, t("Esporta…", "Export…")),
         item(
             Cmd::Batch,
             file,
             t("Elabora una cartella…", "Process a folder…"),
-            "",
         ),
-        item(Cmd::Undo, edit, t("Annulla", "Undo"), "Ctrl+Z"),
-        item(Cmd::Redo, edit, t("Ripeti", "Redo"), "Ctrl+Shift+Z"),
-        item(
-            Cmd::LoadPreset,
-            edit,
-            t("Carica preset…", "Load preset…"),
-            "",
-        ),
-        item(
-            Cmd::SavePreset,
-            edit,
-            t("Salva preset…", "Save preset…"),
-            "",
-        ),
-        item(Cmd::ResetAll, edit, t("Ripristina tutto", "Reset all"), ""),
+        item(Cmd::Undo, edit, t("Annulla", "Undo")),
+        item(Cmd::Redo, edit, t("Ripeti", "Redo")),
+        item(Cmd::LoadPreset, edit, t("Carica preset…", "Load preset…")),
+        item(Cmd::SavePreset, edit, t("Salva preset…", "Save preset…")),
+        item(Cmd::ResetAll, edit, t("Ripristina tutto", "Reset all")),
         item(
             Cmd::PaletteEditor,
             edit,
             t("Editor palette…", "Palette editor…"),
-            "",
         ),
-        item(Cmd::Settings, edit, t("Impostazioni…", "Settings…"), ""),
-        item(Cmd::Compare(Compare::Split), view, t("Diviso", "Split"), ""),
+        item(Cmd::Settings, edit, t("Impostazioni…", "Settings…")),
+        item(Cmd::Compare(Compare::Split), view, t("Diviso", "Split")),
         item(
             Cmd::Compare(Compare::Original),
             view,
             t("Originale", "Original"),
-            "",
         ),
         item(
             Cmd::Compare(Compare::Result),
             view,
             t("Risultato", "Result"),
-            "",
         ),
         item(
             Cmd::ZoomFit,
             view,
             t("Adatta alla finestra", "Fit to window"),
-            "",
         ),
-        item(Cmd::Zoom100, view, t("Zoom 100%", "Zoom 100%"), ""),
+        item(Cmd::Zoom100, view, t("Zoom 100%", "Zoom 100%")),
         item(
             Cmd::Quality(PreviewQuality::Low),
             view,
             t("Qualità anteprima: bassa", "Preview quality: low"),
-            "",
         ),
         item(
             Cmd::Quality(PreviewQuality::Medium),
             view,
             t("Qualità anteprima: media", "Preview quality: medium"),
-            "",
         ),
         item(
             Cmd::Quality(PreviewQuality::Full),
             view,
             t("Qualità anteprima: piena", "Preview quality: full"),
-            "",
         ),
-        item(Cmd::Tool(Tool::Dither), tool, "Dither", ""),
-        item(Cmd::Tool(Tool::Ascii), tool, "ASCII", ""),
-        item(Cmd::Tool(Tool::Shapes), tool, t("Forme", "Shapes"), ""),
-        item(
-            Cmd::Tool(Tool::Woodcut),
-            tool,
-            t("Incisione", "Woodcut"),
-            "",
-        ),
-        item(Cmd::Tool(Tool::Light), tool, t("Luce", "Light"), ""),
+        item(Cmd::Tool(Tool::Dither), tool, "Dither"),
+        item(Cmd::Tool(Tool::Ascii), tool, "ASCII"),
+        item(Cmd::Tool(Tool::Shapes), tool, t("Forme", "Shapes")),
+        item(Cmd::Tool(Tool::Woodcut), tool, t("Incisione", "Woodcut")),
+        item(Cmd::Tool(Tool::Light), tool, t("Luce", "Light")),
         item(
             Cmd::ChooseAlgorithm,
             alg,
             t("Scegli algoritmo…", "Choose algorithm…"),
-            "",
         ),
     ];
     for (i, e) in Effect::all().iter().enumerate() {
@@ -181,11 +183,10 @@ pub fn all() -> Vec<Item> {
             Cmd::AddEffect(i),
             fx,
             crate::effects_ui::effect_label(e),
-            "",
         ));
     }
     for (i, e) in catalog::entries().iter().enumerate() {
-        v.push(item(Cmd::Algorithm(i), alg, e.label, ""));
+        v.push(item(Cmd::Algorithm(i), alg, e.label));
     }
     v
 }
@@ -193,8 +194,8 @@ pub fn all() -> Vec<Item> {
 /// Whether the command can run now.
 pub fn enabled(app: &App, cmd: Cmd) -> bool {
     match cmd {
-        Cmd::Undo => !app.undo.is_empty(),
-        Cmd::Redo => !app.redo.is_empty(),
+        Cmd::Undo => app.history.can_undo(),
+        Cmd::Redo => app.history.can_redo(),
         Cmd::Export => app.source.is_some(),
         _ => true,
     }
@@ -230,7 +231,6 @@ pub fn run(app: &mut App, ctx: &egui::Context, cmd: Cmd) {
         Cmd::ResetAll => {
             app.settings = dither_core::Settings::default();
             app.preset_name = None;
-            app.family = catalog::Fam::Diffusion;
         }
         Cmd::Tool(t) => app.set_tool(t),
         Cmd::Compare(c) => app.compare = c,
@@ -264,7 +264,6 @@ pub fn run(app: &mut App, ctx: &egui::Context, cmd: Cmd) {
                     app.set_tool(Tool::Dither);
                 }
                 app.settings.algorithm = catalog::switch(&app.settings.algorithm, &e.algorithm);
-                app.family = e.fam;
             }
         }
     }

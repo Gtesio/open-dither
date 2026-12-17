@@ -362,7 +362,6 @@ fn apply(app: &mut App, e: &Entry) {
         .take()
         .unwrap_or_else(|| app.settings.algorithm.clone());
     app.settings.algorithm = catalog::switch(&base, &e.algorithm);
-    app.family = e.fam;
     let key = entry_key(e);
     let recent = &mut app.prefs.recent_algorithms;
     recent.retain(|k| *k != key);

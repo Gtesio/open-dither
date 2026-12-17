@@ -252,7 +252,7 @@ impl App {
         }
         // Keyframed values for this frame.
         self.settings = v.timeline.apply_tracks(&self.settings, v.frame);
-        self.committed = self.settings.clone();
+        self.history.reset_to(&self.settings);
         self.tex_original = Some(to_texture(ctx, "original", &img));
         let img = Arc::new(img);
         let full = v.still.clone().unwrap_or_else(|| img.clone());
@@ -289,7 +289,7 @@ impl App {
     /// Advance playback, apply seeks and collect decoded frames. Call once per UI frame,
     /// before the UI is drawn.
     pub fn video_tick(&mut self, ctx: &egui::Context) {
-        let busy = self.busy;
+        let busy = self.busy();
         let Some(v) = self.video.as_mut() else { return };
         // Thumbnails.
         if let Some(rx) = &v.thumbs_rx {

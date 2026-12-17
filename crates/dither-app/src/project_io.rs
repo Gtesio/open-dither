@@ -1,7 +1,8 @@
 //! Project files (`.dforge`) and import of presets and projects from other apps.
 
-use crate::{catalog, logging, App};
+use crate::{logging, App};
 use dither_core::compat::{self, Imported, PRESET_EXT, PROJECT_EXT};
+use dither_core::preset::Preset;
 use dither_core::project::{Project, SourceKind, StillAnimation, EXTENSION};
 use eframe::egui;
 use std::io::Read;
@@ -155,7 +156,6 @@ impl App {
     ) {
         self.settings = settings;
         self.preset_name = Some(name);
-        self.family = catalog::identify(&self.settings.algorithm).0;
         self.selected_effect = None;
         let animated = still.is_some() || !timeline.tracks.is_empty();
         let is_clip = self.video.as_ref().is_some_and(|v| v.still.is_none());
@@ -350,6 +350,64 @@ fn note_text(n: &compat::Note) -> String {
         N::UnknownEffect(s) => format!("effetto «{s}» non ancora disponibile"),
         N::UnknownAnimation(s) => format!("animazione di «{s}» non ancora disponibile"),
         N::MultipleLayers => "scena con più livelli: uso solo il primo".into(),
+    }
+}
+
+impl App {
+    pub fn save_preset(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Preset Dither Forge", &["json"])
+            .set_file_name(format!(
+                "{}.json",
+                self.preset_name.as_deref().unwrap_or("preset")
+            ))
+            .save_file()
+        else {
+            return;
+        };
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let preset = Preset::new(name.clone(), self.settings.clone());
+        self.status = match std::fs::write(&path, preset.to_json()) {
+            Ok(()) => {
+                self.preset_name = Some(name);
+                crate::trf!("Preset salvato in {}", "Preset saved to {}", path.display())
+            }
+            Err(e) => crate::trf!(
+                "Impossibile salvare il preset: {e}",
+                "Can't save the preset: {e}"
+            ),
+        };
+    }
+
+    pub fn load_preset(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Preset Dither Forge", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let loaded = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| Preset::from_json(&s));
+        match loaded {
+            Ok(p) => {
+                self.status = crate::trf!("Preset «{}» caricato", "Preset «{}» loaded", p.name);
+                self.settings = p.settings;
+                self.preset_name = Some(p.name);
+                self.selected_effect = None;
+                self.request();
+            }
+            Err(e) => {
+                self.status = crate::trf!(
+                    "Impossibile caricare il preset {}: {e}",
+                    "Can't load the preset {}: {e}",
+                    path.display()
+                )
+            }
+        }
     }
 }
 

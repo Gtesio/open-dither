@@ -487,7 +487,7 @@ fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
             });
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::t("Formato", "Format"));
-                widgets::segmented(ui, &mut app.batch_format, &[(ExportFormat::Png, "PNG"), (ExportFormat::Svg, "SVG")]);
+                widgets::segmented(ui, &mut app.batch_format, &[(BatchFormat::Png, "PNG"), (BatchFormat::Svg, "SVG")]);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(format!("Preset: {}", app.preset_name.as_deref().unwrap_or(crate::i18n::t("impostazioni correnti", "current settings")))).color(theme::TEXT_MUTED));
                 });
@@ -541,7 +541,7 @@ fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let ready = app.batch_input.is_some() && app.batch_output.is_some();
                 let r = ui.add_enabled_ui(ready, |ui| widgets::primary(ui, app.accent, crate::i18n::t("Avvia batch", "Start batch"))).inner;
                 if r.clicked() {
-                    let format = if app.batch_format == ExportFormat::Svg { BatchFormat::Svg } else { BatchFormat::Png };
+                    let format = app.batch_format;
                     match BatchJob::start(ctx.clone(), app.batch_input.clone().unwrap(), app.batch_output.clone().unwrap(), app.settings.clone(), format) {
                         Ok(job) => app.batch = Some(job),
                         Err(e) => app.status = crate::trf!("Batch non riuscito: {e}", "Batch failed: {e}"),
