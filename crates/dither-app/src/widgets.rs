@@ -168,8 +168,10 @@ pub fn card(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Label + value on one line, full-width slider below. Double-click the slider to
-/// reset it to `default`. Returns true if the value changed.
+/// One compact parameter row: name | slider | number you can type or drag | ↺.
+/// The slider shows a tick at the default; double-click it (or press ↺, shown only
+/// when the value differs) to go back. Hold Shift while dragging for fine steps.
+/// Returns true if the value changed.
 pub fn slider_f32(
     ui: &mut Ui,
     label: &str,
@@ -178,9 +180,21 @@ pub fn slider_f32(
     default: f32,
     fmt: impl Fn(f32) -> String,
 ) -> bool {
-    value_line(ui, label, &fmt(*value));
-    let r = full_slider(ui, egui::Slider::new(&mut *value, range));
-    reset_on_double_click(&r, value, default) || r.changed()
+    let mut v = *value as f64;
+    let changed = param_row(
+        ui,
+        label,
+        &mut v,
+        *range.start() as f64,
+        *range.end() as f64,
+        default as f64,
+        false,
+        &|x| fmt(x as f32),
+    );
+    if changed {
+        *value = v as f32;
+    }
+    changed
 }
 
 pub fn slider_u32(
@@ -191,9 +205,219 @@ pub fn slider_u32(
     default: u32,
     fmt: impl Fn(u32) -> String,
 ) -> bool {
-    value_line(ui, label, &fmt(*value));
-    let r = full_slider(ui, egui::Slider::new(&mut *value, range));
-    reset_on_double_click(&r, value, default) || r.changed()
+    let mut v = *value as f64;
+    let changed = param_row(
+        ui,
+        label,
+        &mut v,
+        *range.start() as f64,
+        *range.end() as f64,
+        default as f64,
+        true,
+        &|x| fmt(x.round().max(0.0) as u32),
+    );
+    if changed {
+        *value = v.round().max(0.0) as u32;
+    }
+    changed
+}
+
+/// Rail of the sliders: light enough to read as a control on the panels (3:1).
+const RAIL: Color32 = Color32::from_rgb(0x4A, 0x4A, 0x57);
+
+#[allow(clippy::too_many_arguments)]
+fn param_row(
+    ui: &mut Ui,
+    label: &str,
+    v: &mut f64,
+    lo: f64,
+    hi: f64,
+    default: f64,
+    integer: bool,
+    fmt: &dyn Fn(f64) -> String,
+) -> bool {
+    let before = *v;
+    let w = ui.available_width();
+    let h = 28.0;
+    let gap = 8.0;
+    let label_w = (w * 0.38).clamp(72.0, 136.0);
+    let num_w = 60.0;
+    let reset_w = 18.0;
+    let slider_w = (w - label_w - num_w - reset_w - 3.0 * gap).max(40.0);
+    let (row, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
+    let mut x = row.left();
+    let cell =
+        |x: f32, cw: f32| egui::Rect::from_min_size(egui::pos2(x, row.top()), Vec2::new(cw, h));
+
+    // Name, cut with an ellipsis when it doesn't fit (full name on hover).
+    let lrect = cell(x, label_w);
+    let mut lui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(lrect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let lr = lui.add(
+        egui::Label::new(RichText::new(label).color(theme::TEXT_2))
+            .truncate()
+            .sense(Sense::click()),
+    );
+    if lr.double_clicked() {
+        *v = default;
+    }
+    x += label_w + gap;
+
+    // Slider.
+    let srect = cell(x, slider_w);
+    let id = ui.auto_id_with(("param", label));
+    let resp = ui.interact(srect, id, Sense::click_and_drag());
+    let span = (hi - lo).max(f64::EPSILON);
+    let rail = egui::Rect::from_center_size(srect.center(), Vec2::new(srect.width() - 14.0, 4.0));
+    let to_x = |val: f64| rail.left() + ((val - lo) / span).clamp(0.0, 1.0) as f32 * rail.width();
+    let shift = ui.input(|i| i.modifiers.shift);
+    if resp.dragged() && shift {
+        let dx = resp.drag_delta().x as f64;
+        *v = (*v + dx / rail.width() as f64 * span * 0.1).clamp(lo, hi);
+    } else if resp.is_pointer_button_down_on() || resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            let t = ((p.x - rail.left()) / rail.width()).clamp(0.0, 1.0) as f64;
+            *v = lo + t * span;
+        }
+    }
+    if resp.has_focus() {
+        let step = if integer { 1.0 } else { span / 100.0 };
+        let (l, r) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp),
+            )
+        });
+        if l {
+            *v = (*v - step).clamp(lo, hi);
+        }
+        if r {
+            *v = (*v + step).clamp(lo, hi);
+        }
+    }
+    if resp.double_clicked() {
+        *v = default;
+    }
+    if integer {
+        *v = v.round();
+    }
+    let accent = ui.visuals().selection.stroke.color;
+    let p = ui.painter();
+    p.rect_filled(rail, 2.0, RAIL);
+    let hx = to_x(*v);
+    // Fill from the default to the value: a bipolar slider (-1..1, default 0) fills
+    // outwards from its middle.
+    let base_x = to_x(default.clamp(lo, hi));
+    p.rect_filled(
+        egui::Rect::from_min_max(
+            egui::pos2(base_x.min(hx), rail.top()),
+            egui::pos2(base_x.max(hx), rail.bottom()),
+        ),
+        2.0,
+        accent,
+    );
+    if default > lo && default <= hi {
+        let dx = to_x(default);
+        p.vline(
+            dx,
+            egui::Rangef::new(rail.center().y - 6.0, rail.center().y + 6.0),
+            Stroke::new(2.0, theme::TEXT_FAINT),
+        );
+    }
+    let active = resp.hovered() || resp.dragged() || resp.has_focus();
+    let handle = egui::pos2(hx, rail.center().y);
+    p.circle_filled(
+        handle,
+        if active { 8.0 } else { 7.0 },
+        Color32::from_rgb(0xF4, 0xF2, 0xF8),
+    );
+    if resp.has_focus() {
+        p.circle_stroke(handle, 10.0, Stroke::new(1.5, accent));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+        .on_hover_text(crate::i18n::t(
+            "Doppio clic: valore predefinito · Maiusc: regolazione fine · frecce: un passo",
+            "Double-click: default value · Shift: fine control · arrows: one step",
+        ));
+    x += slider_w + gap;
+
+    // Number: type a value, or drag on it.
+    let nrect = cell(x, num_w).shrink2(Vec2::new(0.0, 3.0));
+    let mut nui = ui.new_child(egui::UiBuilder::new().max_rect(nrect));
+    let speed = if integer {
+        (span / 200.0).max(0.05)
+    } else {
+        span / 300.0
+    };
+    let dv = egui::DragValue::new(v)
+        .range(lo..=hi)
+        .speed(speed)
+        .custom_formatter(|n, _| fmt(n))
+        .custom_parser(|s| parse_shown(s, lo, hi, fmt));
+    nui.add_sized(nrect.size(), dv)
+        .on_hover_text(crate::i18n::t(
+            "Clic per scrivere un valore, trascina per regolarlo",
+            "Click to type a value, drag to adjust it",
+        ));
+    if integer {
+        *v = v.round();
+    }
+    x += num_w + gap;
+
+    // Reset, only when there is something to reset.
+    if (*v - default).abs() > 1e-6 {
+        let rrect = cell(x, reset_w);
+        let rr = ui.interact(rrect, id.with("reset"), Sense::click());
+        ui.painter().text(
+            rrect.center(),
+            egui::Align2::CENTER_CENTER,
+            "↺",
+            egui::FontId::proportional(14.0),
+            if rr.hovered() { theme::TEXT } else { accent },
+        );
+        if rr
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::trf!("Ripristina ({})", "Reset ({})", fmt(default)))
+            .clicked()
+        {
+            *v = default;
+        }
+    }
+    ui.add_space(2.0);
+    let changed = *v != before;
+    if changed {
+        ui.ctx().request_repaint();
+    }
+    changed
+}
+
+/// The first number in `s` ("75 %", "+0,25", "3×"), with a comma read as a point.
+fn first_number(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    let start = b.iter().position(|c| c.is_ascii_digit())?;
+    let mut st = start;
+    if st > 0 && matches!(b[st - 1], b'-' | b'+') {
+        st -= 1;
+    }
+    let end = b[start..]
+        .iter()
+        .position(|c| !(c.is_ascii_digit() || *c == b'.' || *c == b','))
+        .map_or(b.len(), |e| start + e);
+    s[st..end].replace(',', ".").parse().ok()
+}
+
+/// Reads back a number typed in the units the row shows. The formats are linear
+/// (percent, degrees, ×, px), so the shown values at both ends of the range give the
+/// mapping back to the stored value.
+fn parse_shown(s: &str, lo: f64, hi: f64, fmt: &dyn Fn(f64) -> String) -> Option<f64> {
+    let n = first_number(s)?;
+    match (first_number(&fmt(lo)), first_number(&fmt(hi))) {
+        (Some(a), Some(b)) if (b - a).abs() > 1e-9 => Some(lo + (n - a) / (b - a) * (hi - lo)),
+        _ => Some(n),
+    }
 }
 
 /// Puts `value` back to `default` when the widget behind `r` was double-clicked.
@@ -223,22 +447,6 @@ pub fn reset_hint(r: Response) -> Response {
     ))
 }
 
-fn value_line(ui: &mut Ui, label: &str, value: &str) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::TEXT_2));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(value).monospace().color(theme::TEXT_2));
-        });
-    });
-}
-
-fn full_slider(ui: &mut Ui, slider: egui::Slider) -> Response {
-    ui.spacing_mut().slider_width = ui.available_width();
-    let r = reset_hint(ui.add(slider.show_value(false)));
-    ui.add_space(4.0);
-    r
-}
-
 /// Collapsible inspector section with a bold title and a muted summary on the right.
 pub fn section(
     ui: &mut Ui,
@@ -248,6 +456,20 @@ pub fn section(
     default_open: bool,
     body: impl FnOnce(&mut Ui),
 ) {
+    section_ex(ui, id, title, summary, false, default_open, body);
+}
+
+/// Like [`section`]; with `modified` the summary is in the accent colour and a ↺ in
+/// the header resets the section. Returns true when ↺ was pressed.
+pub fn section_ex(
+    ui: &mut Ui,
+    id: &str,
+    title: &str,
+    summary: &str,
+    modified: bool,
+    default_open: bool,
+    body: impl FnOnce(&mut Ui),
+) -> bool {
     let id = ui.make_persistent_id(id);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
         ui.ctx(),
@@ -255,24 +477,46 @@ pub fn section(
         default_open,
     );
     let open = state.is_open();
-    let header = egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(16, 10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let chev = if open { "▼" } else { "▶" };
-                ui.label(RichText::new(chev).size(9.0).color(theme::TEXT_FAINT));
-                ui.label(
-                    RichText::new(title)
-                        .family(theme::strong())
-                        .color(theme::TEXT),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(summary).size(12.0).color(theme::TEXT_MUTED));
-                });
-            });
-        });
-    let resp = ui.interact(header.response.rect, id.with("hdr"), Sense::click());
+    let w = ui.available_width();
+    let hrect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(w, 40.0));
+    // The header itself first, so the ↺ added after it gets its own clicks.
+    let resp = ui.interact(hrect, id.with("hdr"), Sense::click());
+    let mut reset = false;
+    let mut hui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(hrect.shrink2(Vec2::new(16.0, 0.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let chev = if open { "▼" } else { "▶" };
+    hui.label(RichText::new(chev).size(9.0).color(theme::TEXT_FAINT));
+    hui.label(
+        RichText::new(title)
+            .family(theme::strong())
+            .color(theme::TEXT),
+    );
+    hui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if modified {
+            let r = ui
+                .add(
+                    egui::Button::new(RichText::new("↺").size(14.0).color(theme::TEXT_MUTED))
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE)
+                        .min_size(Vec2::splat(22.0)),
+                )
+                .on_hover_text(crate::i18n::t(
+                    "Riporta la sezione ai valori predefiniti",
+                    "Put the section back to its defaults",
+                ));
+            reset = r.clicked();
+        }
+        let col = if modified {
+            ui.visuals().selection.stroke.color
+        } else {
+            theme::TEXT_MUTED
+        };
+        ui.add(egui::Label::new(RichText::new(summary).size(12.0).color(col)).truncate());
+    });
+    ui.advance_cursor_after_rect(hrect);
     if resp.clicked() {
         state.toggle(ui);
     }
@@ -294,6 +538,7 @@ pub fn section(
             });
     }
     separator(ui);
+    reset
 }
 
 pub fn separator(ui: &mut Ui) {
@@ -478,12 +723,24 @@ mod tests {
     }
 
     #[test]
+    fn typed_values_use_the_shown_units() {
+        let pct = |v: f64| format!("{:.0}%", v * 100.0);
+        assert_eq!(parse_shown("75 %", 0.0, 1.0, &pct), Some(0.75));
+        assert_eq!(parse_shown("40", 0.0, 1.0, &pct), Some(0.4));
+        let signed = |v: f64| format!("{v:+.2}");
+        assert_eq!(parse_shown("-0,5", -1.0, 1.0, &signed), Some(-0.5));
+        let times = |v: f64| format!("{v}×");
+        assert_eq!(parse_shown("4x", 1.0, 32.0, &times), Some(4.0));
+        assert_eq!(parse_shown("abc", 0.0, 1.0, &pct), None);
+    }
+
+    #[test]
     fn double_click_resets_slider() {
         let ctx = egui::Context::default();
         let mut v = 8.0;
         frame(&ctx, 0.0, vec![], &mut v);
-        // The slider sits under the label line, near the top left; aim inside it.
-        let pos = egui::pos2(60.0, 30.0);
+        // The slider sits between the name (120 px) and the number, on the first row.
+        let pos = egui::pos2(200.0, 14.0);
         frame(&ctx, 0.1, vec![egui::Event::PointerMoved(pos)], &mut v);
         frame(&ctx, 0.2, vec![press(pos, true)], &mut v);
         frame(&ctx, 0.25, vec![press(pos, false)], &mut v);

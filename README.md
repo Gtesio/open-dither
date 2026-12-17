@@ -40,7 +40,7 @@ clip.
 
 ## Projects and external presets
 
-**Preset ▾ → Salva progetto** (Ctrl+S) writes a `.dforge` file with the image or video
+**File → Salva progetto** (Ctrl+S) writes a `.dforge` file with the image or video
 path, all settings and the timeline. **Importa preset esterno…** reads
 presets (`.preset`) and zipped projects saved by other dithering apps in the common JSON
 layout (projects are unpacked with their media into the app's data folder). Parts that don't exist here yet are listed after the import.
@@ -126,8 +126,17 @@ available in English and Italian: it starts in the system language and can be sw
 Settings (⚙) → Language. The accent colour can be changed there too. The bundled fonts (Inter, Space Grotesk,
 JetBrains Mono) are under the SIL Open Font License; see `crates/dither-app/assets/fonts/`.
 
-Shortcuts: Ctrl+O open, Ctrl+E export, Ctrl+Z / Ctrl+Shift+Z undo and redo, hold Space to
-see the original, Ctrl+wheel to zoom.
+Every parameter is one row: name, slider, a number you can click to type (in the units
+shown, e.g. `75%`) or drag, and ↺ when it differs from its default. A tick on the slider
+marks the default; double-click the slider to go back to it, hold Shift while dragging for
+fine steps. Section headers show what changed and reset the whole section. The algorithm
+field opens a browser with every algorithm as a thumbnail of the open image, with search,
+families, favourites (☆) and recent picks; hovering a thumbnail previews it on the canvas.
+The inspector can be resized by dragging its left edge.
+
+Shortcuts: Ctrl+K command palette (search and run any command, effect or algorithm),
+Ctrl+O open, Ctrl+S / Ctrl+Shift+S save project, Ctrl+E export, Ctrl+Z / Ctrl+Shift+Z undo
+and redo, hold Space to see the original, Ctrl+wheel to zoom.
 
 ## Status
 

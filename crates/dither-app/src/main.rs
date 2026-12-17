@@ -7,6 +7,7 @@
 
 mod batch;
 mod catalog;
+mod commands;
 mod effects_ui;
 mod i18n;
 mod library;
@@ -15,6 +16,7 @@ mod palette_editor;
 mod prefs;
 mod project_io;
 mod theme;
+mod ui_algo;
 mod ui_canvas;
 mod ui_dialogs;
 mod ui_inspector;
@@ -74,7 +76,7 @@ fn main() -> eframe::Result {
 }
 
 /// How much the live preview is reduced to stay responsive. Export is always full size.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PreviewQuality {
     Low,
     Medium,
@@ -92,7 +94,7 @@ impl PreviewQuality {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Compare {
     Split,
     Original,
@@ -100,7 +102,7 @@ pub enum Compare {
 }
 
 /// Left rail tools. Derived from the settings (mode and algorithm), see [`App::tool`].
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Dither,
     Ascii,
@@ -185,6 +187,11 @@ pub struct App {
     pub zoom: Option<f32>,
     pub fit_zoom: f32,
     pub family: catalog::Fam,
+    pub algo: ui_algo::Browser,
+    /// Command palette (Ctrl+K).
+    pub palette: commands::Palette,
+    /// Top left corner of the inspector, where pop-overs attach.
+    pub inspector_left_top: egui::Pos2,
     pub selected_effect: Option<usize>,
     pub selected_light: Option<usize>,
     /// The Light tool is open (light layers work with every render mode).
@@ -302,6 +309,9 @@ impl App {
             zoom: None,
             fit_zoom: 1.0,
             family: catalog::Fam::Diffusion,
+            algo: ui_algo::Browser::default(),
+            palette: commands::Palette::default(),
+            inspector_left_top: egui::Pos2::ZERO,
             selected_effect: None,
             selected_light: None,
             light_focus: false,
@@ -534,6 +544,10 @@ impl App {
     /// Record a settings change once the user lets go (slider drags coalesce).
     fn commit_history(&mut self, ctx: &egui::Context) {
         let dragging = ctx.input(|i| i.pointer.any_down());
+        // A thumbnail preview in the algorithm browser is not a change yet.
+        if self.algo.hover_restore.is_some() {
+            return;
+        }
         if !dragging && self.settings != self.committed {
             self.undo.push(std::mem::replace(
                 &mut self.committed,
@@ -724,6 +738,10 @@ impl App {
         let export = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
         let save_as = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
         let save = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+        let palette = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
+        if ctx.input_mut(|i| i.consume_shortcut(&palette)) {
+            self.palette.toggle();
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&save_as)) {
             self.save_project(true);
         } else if ctx.input_mut(|i| i.consume_shortcut(&save)) {
@@ -791,6 +809,7 @@ impl eframe::App for App {
         }
         self.shortcuts(&ctx);
         self.video_tick(&ctx);
+        ui_algo::tick(self, &ctx);
 
         let before = self.settings.clone();
         let tl_before = self.video.as_ref().map(|v| v.timeline.clone());
@@ -800,6 +819,8 @@ impl eframe::App for App {
         ui_timeline::timeline(self, ui);
         ui_inspector::inspector(self, ui);
         ui_canvas::canvas(self, ui);
+        ui_algo::window(self, &ctx);
+        commands::palette_window(self, &ctx);
         ui_dialogs::windows(self, &ctx);
         self.video_autokey(&before);
         let tl_changed = self.video.as_ref().map(|v| v.timeline.clone()) != tl_before;

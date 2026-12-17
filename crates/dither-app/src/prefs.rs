@@ -14,6 +14,11 @@ pub struct Prefs {
     pub accent: Option<[u8; 3]>,
     /// Interface language; None = follow the system (Italian or English).
     pub language: Option<crate::i18n::Lang>,
+    /// Algorithm browser: favourite and recently picked entries (catalogue keys).
+    pub favorite_algorithms: Vec<String>,
+    pub recent_algorithms: Vec<String>,
+    /// Width of the inspector panel, in points.
+    pub inspector_width: Option<f32>,
 }
 
 impl Default for Prefs {
@@ -24,6 +29,9 @@ impl Default for Prefs {
             last_open_dir: None,
             accent: None,
             language: None,
+            favorite_algorithms: Vec::new(),
+            recent_algorithms: Vec::new(),
+            inspector_width: None,
         }
     }
 }
