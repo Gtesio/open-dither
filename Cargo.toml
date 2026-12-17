@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dither-core", "crates/dither-app"]
+members = ["crates/dither-core", "crates/dither-app", "crates/dither-cli"]
 
 [workspace.package]
 version = "0.1.0"

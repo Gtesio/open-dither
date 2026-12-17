@@ -774,6 +774,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dither-cli"
+version = "0.1.0"
+dependencies = [
+ "dither-core",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "dither-core"
 version = "0.1.0"
 dependencies = [

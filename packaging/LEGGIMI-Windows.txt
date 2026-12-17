@@ -16,3 +16,5 @@ senza.
 
 Impostazioni, libreria palette e log sono salvati in
 %APPDATA%\dither-forge\ .
+
+Da riga di comando: dither-forge-cli.exe help (nella stessa cartella).

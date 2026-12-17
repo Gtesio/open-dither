@@ -3,7 +3,7 @@
 use super::{get_f, put_f, Texture};
 use crate::adjust::box_blur;
 use crate::color::pixel_luma;
-use crate::noise::{hash, value_noise};
+use crate::noise::{hash, hash_u32, value_noise};
 use crate::Image;
 
 pub(super) fn paper(img: &mut Image, strength: f32, scale: f32, seed: u32) {
@@ -209,6 +209,46 @@ pub(super) fn paint(img: &mut Image, radius: u32, canvas: f32, strokes: f32, see
                 *ch *= m;
             }
             put_f(img, x as u32, y as u32, c);
+        }
+    }
+}
+
+/// Temporal variation: `pattern`'s thresholds (scaled up by `scale`) added to every
+/// pixel, shifted to a new random place `speed` times per frame and cross-faded in
+/// between.
+pub(super) fn temporal(
+    img: &mut Image,
+    pattern: crate::dither::Matrix,
+    intensity: f32,
+    speed: f32,
+    scale: f32,
+    frame: u32,
+) {
+    let amp = intensity.clamp(0.0, 5.0) * 40.0;
+    if amp == 0.0 {
+        return;
+    }
+    let map = pattern.map();
+    let s = scale.clamp(1.0, 16.0);
+    let phase = frame as f32 * speed.clamp(0.0, 4.0);
+    let (step, mix) = (phase.floor() as u32, phase.fract());
+    let shift = |i: u32| {
+        let h = hash_u32(i, 0, 0x7e3a);
+        ((h & 0xffff) as usize, (h >> 16) as usize)
+    };
+    let (a, b) = (shift(step), shift(step + 1));
+    let w = img.width() as usize;
+    for (i, p) in img.pixels_mut().iter_mut().enumerate() {
+        let (x, y) = (((i % w) as f32 / s) as usize, ((i / w) as f32 / s) as usize);
+        let n0 = map.at(x + a.0, y + a.1);
+        let n = if mix > 0.0 {
+            n0 + (map.at(x + b.0, y + b.1) - n0) * mix
+        } else {
+            n0
+        };
+        let d = n * amp;
+        for c in p.iter_mut().take(3) {
+            *c = (*c as f32 + d).round().clamp(0.0, 255.0) as u8;
         }
     }
 }

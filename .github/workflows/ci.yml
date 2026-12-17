@@ -27,9 +27,11 @@ jobs:
           - name: Linux
             os: ubuntu-latest
             exe: dither-forge
+            cli: dither-forge-cli
           - name: Windows
             os: windows-latest
             exe: dither-forge.exe
+            cli: dither-forge-cli.exe
     steps:
       # actions/checkout does not support SHA-256 repositories yet, so clone by hand.
       - name: Checkout
@@ -54,11 +56,13 @@ jobs:
       - name: Core builds without optional features (for embedding, e.g. Godot)
         run: cargo build -p dither-core --no-default-features
       - name: Release build
-        run: cargo build --release -p dither-app
+        run: cargo build --release -p dither-app -p dither-cli
       - uses: actions/upload-artifact@v4
         with:
           name: dither-forge-${{ runner.os }}
-          path: target/release/${{ matrix.exe }}
+          path: |
+            target/release/${{ matrix.exe }}
+            target/release/${{ matrix.cli }}
 
   # Every green build of main replaces the "latest" pre-release, so the newest
   # portable Windows .exe (and the Linux build) can be downloaded from Releases.
@@ -83,11 +87,11 @@ jobs:
         run: |
           set -e
           mkdir -p dist win linux
-          cp artifacts/dither-forge-Windows/dither-forge.exe win/
+          cp artifacts/dither-forge-Windows/dither-forge.exe artifacts/dither-forge-Windows/dither-forge-cli.exe win/
           cp packaging/LEGGIMI-Windows.txt LICENSE win/
           (cd win && zip -q -9 ../dist/dither-forge-windows-x64.zip *)
-          cp artifacts/dither-forge-Linux/dither-forge linux/
-          chmod +x linux/dither-forge
+          cp artifacts/dither-forge-Linux/dither-forge artifacts/dither-forge-Linux/dither-forge-cli linux/
+          chmod +x linux/dither-forge linux/dither-forge-cli
           cp packaging/LEGGIMI-Linux.txt LICENSE linux/
           tar -C linux -czf dist/dither-forge-linux-x64.tar.gz .
           ls -l dist
@@ -98,4 +102,4 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
             --title "Ultima versione (main, ${GITHUB_SHA::7})" \
-            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Per i video metti ffmpeg.exe e ffprobe.exe nella stessa cartella."
+            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Da riga di comando: dither-forge-cli.exe (stessa cartella). Per i video metti ffmpeg.exe e ffprobe.exe nella stessa cartella."

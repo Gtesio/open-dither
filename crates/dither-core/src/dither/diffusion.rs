@@ -59,7 +59,7 @@ impl Kernel {
         }
     }
 
-    fn taps(self) -> Taps {
+    pub(crate) fn taps(self) -> Taps {
         match self {
             Kernel::FloydSteinberg => (&[(1, 0, 7.), (-1, 1, 3.), (0, 1, 5.), (1, 1, 1.)], 16.),
             Kernel::FalseFloydSteinberg => (&[(1, 0, 3.), (0, 1, 3.), (1, 1, 2.)], 8.),

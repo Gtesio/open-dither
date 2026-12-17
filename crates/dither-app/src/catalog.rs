@@ -5,7 +5,7 @@
 use crate::i18n::t;
 use dither_core::dither::diffusion::ModShape;
 use dither_core::dither::screen::TilePattern;
-use dither_core::dither::{DotShape, Kernel, Matrix, ModulationMode, WoodcutStyle};
+use dither_core::dither::{DotShape, Kernel, LineAxis, Matrix, ModulationMode, WoodcutStyle};
 use dither_core::Algorithm;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,17 +16,19 @@ pub enum Fam {
     Halftone,
     Lines,
     Woodcut,
+    Glitch,
     Special,
 }
 
 impl Fam {
-    pub const ALL: [Fam; 7] = [
+    pub const ALL: [Fam; 8] = [
         Fam::Diffusion,
         Fam::Ordered,
         Fam::Pattern,
         Fam::Halftone,
         Fam::Lines,
         Fam::Woodcut,
+        Fam::Glitch,
         Fam::Special,
     ];
     pub fn label(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Fam {
             Fam::Halftone => "Halftone",
             Fam::Lines => t("Linee", "Lines"),
             Fam::Woodcut => t("Incisione", "Woodcut"),
+            Fam::Glitch => "Glitch",
             Fam::Special => t("Speciali", "Special"),
         }
     }
@@ -275,12 +278,47 @@ pub fn entries() -> Vec<Entry> {
             algorithm: woodcut(s),
         });
     }
+    for axis in [LineAxis::X, LineAxis::Y] {
+        v.push(Entry {
+            fam: Fam::Special,
+            label: orb_label(axis),
+            algorithm: Algorithm::orb_diffuse(axis),
+        });
+        v.push(Entry {
+            fam: Fam::Glitch,
+            label: contrast_label(axis),
+            algorithm: Algorithm::contrast_aware(axis),
+        });
+    }
+    v.push(Entry {
+        fam: Fam::Glitch,
+        label: artifact_label(),
+        algorithm: Algorithm::artifact_modulation(),
+    });
     v.push(Entry {
         fam: Fam::Special,
         label: t("Soglia", "Threshold"),
         algorithm: Algorithm::Threshold,
     });
     v
+}
+
+fn orb_label(axis: LineAxis) -> &'static str {
+    match axis {
+        LineAxis::X => t("Diffusione a orbi X", "Orb diffuse X"),
+        LineAxis::Y => t("Diffusione a orbi Y", "Orb diffuse Y"),
+    }
+}
+
+fn contrast_label(axis: LineAxis) -> &'static str {
+    match axis {
+        LineAxis::X => t("Sensibile al contrasto X", "Contrast aware X"),
+        LineAxis::Y => t("Sensibile al contrasto Y", "Contrast aware Y"),
+    }
+}
+
+fn artifact_label() -> &'static str {
+    t("Modulazione ad artefatti", "Artifact modulation")
 }
 
 /// Which catalogue entry the current algorithm corresponds to (ignoring parameters).
@@ -342,6 +380,9 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
         Algorithm::Modulation { .. } => (Fam::Lines, t("Modulazione onda", "Wave modulation")),
         Algorithm::Threshold => (Fam::Special, t("Soglia", "Threshold")),
         Algorithm::Woodcut { style, .. } => (Fam::Woodcut, woodcut_label(*style)),
+        Algorithm::OrbDiffuse { axis, .. } => (Fam::Special, orb_label(*axis)),
+        Algorithm::ContrastAware { axis, .. } => (Fam::Glitch, contrast_label(*axis)),
+        Algorithm::ArtifactModulation { .. } => (Fam::Glitch, artifact_label()),
     }
 }
 
@@ -431,6 +472,20 @@ pub fn switch(current: &Algorithm, target: &Algorithm) -> Algorithm {
             smoothing: *smoothing,
             tint: *tint,
         },
+        (A::OrbDiffuse { .. }, A::OrbDiffuse { axis, .. }) => {
+            let mut a = current.clone();
+            if let A::OrbDiffuse { axis: ax, .. } = &mut a {
+                *ax = *axis;
+            }
+            a
+        }
+        (A::ContrastAware { .. }, A::ContrastAware { axis, .. }) => {
+            let mut a = current.clone();
+            if let A::ContrastAware { axis: ax, .. } = &mut a {
+                *ax = *axis;
+            }
+            a
+        }
         _ => target.clone(),
     }
 }

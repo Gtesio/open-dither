@@ -23,10 +23,18 @@ pub enum Group {
     Lens,
     Glitch,
     Texture,
+    /// Effects that change over time.
+    Animated,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::Glow, Group::Lens, Group::Glitch, Group::Texture];
+    pub const ALL: [Group; 5] = [
+        Group::Glow,
+        Group::Lens,
+        Group::Glitch,
+        Group::Texture,
+        Group::Animated,
+    ];
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -229,6 +237,20 @@ pub enum Effect {
         strokes: f32,
         seed: u32,
     },
+    /// A threshold pattern added before dithering that moves every frame, so the dither
+    /// shimmers over time (still at frame 0).
+    TemporalVariation {
+        pattern: crate::dither::Matrix,
+        /// 0..5.
+        intensity: f32,
+        /// Pattern changes per frame (0..4); fractions blend between patterns.
+        speed: f32,
+        /// Pattern cell size in pixels.
+        scale: f32,
+        /// Current frame, set by the timeline.
+        #[cfg_attr(feature = "serde", serde(default))]
+        frame: u32,
+    },
 }
 
 impl Effect {
@@ -369,6 +391,13 @@ impl Effect {
                 strokes: 0.5,
                 seed: 1,
             },
+            Effect::TemporalVariation {
+                pattern: crate::dither::Matrix::BlueNoise,
+                intensity: 1.0,
+                speed: 1.0,
+                scale: 1.0,
+                frame: 0,
+            },
         ]
     }
 
@@ -395,6 +424,7 @@ impl Effect {
             Effect::BitCrush { .. } => "Bit crush",
             Effect::Vhs { .. } => "VHS tracking",
             Effect::Paint { .. } => "Paint",
+            Effect::TemporalVariation { .. } => "Temporal variation",
         }
     }
 
@@ -421,6 +451,7 @@ impl Effect {
             | Effect::Subtexture { .. }
             | Effect::Photocopy { .. }
             | Effect::Paint { .. } => Group::Texture,
+            Effect::TemporalVariation { .. } => Group::Animated,
         }
     }
 
@@ -431,7 +462,8 @@ impl Effect {
             Effect::PixelSort { .. }
             | Effect::Noise { .. }
             | Effect::Photocopy { .. }
-            | Effect::Paint { .. } => Stage::Before,
+            | Effect::Paint { .. }
+            | Effect::TemporalVariation { .. } => Stage::Before,
             _ => Stage::After,
         }
     }
@@ -586,6 +618,13 @@ impl Effect {
                 strokes,
                 seed,
             } => texture::paint(img, radius, canvas, strokes, seed),
+            Effect::TemporalVariation {
+                pattern,
+                intensity,
+                speed,
+                scale,
+                frame,
+            } => texture::temporal(img, pattern, intensity, speed, scale, frame),
         }
     }
 }
@@ -726,6 +765,26 @@ mod tests {
             }
         }
         img
+    }
+
+    #[test]
+    fn temporal_variation_changes_with_the_frame() {
+        let at = |frame| {
+            let mut img = Image::new(32, 32, [128, 128, 128, 255]);
+            temporal(
+                &mut img,
+                crate::dither::Matrix::BlueNoise,
+                1.0,
+                1.0,
+                1.0,
+                frame,
+            );
+            img
+        };
+        assert_eq!(at(3), at(3));
+        assert_ne!(at(3), at(4));
+        let mean = at(5).pixels().iter().map(|p| p[0] as f32).sum::<f32>() / 1024.0;
+        assert!((mean - 128.0).abs() < 2.0, "{mean}");
     }
 
     #[test]
