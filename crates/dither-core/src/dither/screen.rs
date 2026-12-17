@@ -1,8 +1,9 @@
 //! Screen-based "dithers": halftones, line modulation and hexagonal (beehive) cells.
 //! These draw shapes on a (rotated) grid instead of deciding pixel by pixel.
 
-use crate::color::{luma, Matcher};
-use crate::{Image, Palette, Rgb};
+use super::ordered::BAYER4;
+use crate::color::{pixel_luma, Matcher};
+use crate::{Image, Palette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -51,24 +52,12 @@ impl ModulationMode {
     }
 }
 
-/// Ink (darkest) and paper (lightest) colours of a palette.
-fn ink_and_paper(palette: &Palette) -> (Rgb, Rgb) {
-    let ink = palette.darkest().unwrap_or(Rgb(0, 0, 0));
-    let paper = palette
-        .colors
-        .iter()
-        .copied()
-        .max_by(|a, b| a.luma().total_cmp(&b.luma()))
-        .unwrap_or(Rgb(255, 255, 255));
-    (ink, paper)
-}
-
 /// Darkness 0..=1 of the pixel nearest to (x, y), clamped to the image.
 fn darkness_at(img: &Image, x: f32, y: f32) -> f32 {
     let xi = (x.round() as i64).clamp(0, img.width() as i64 - 1) as u32;
     let yi = (y.round() as i64).clamp(0, img.height() as i64 - 1) as u32;
     let p = img.get(xi, yi);
-    1.0 - luma(p[0] as f32, p[1] as f32, p[2] as f32) / 255.0
+    1.0 - pixel_luma(&p) / 255.0
 }
 
 /// Rotated grid helper: maps image coords to grid coords and back.
@@ -133,7 +122,7 @@ fn inside(shape: DotShape, local: (f32, f32), amount: f32) -> bool {
 }
 
 pub fn halftone(input: &Image, palette: &Palette, shape: DotShape, cell: f32, angle: f32) -> Image {
-    let (ink, paper) = ink_and_paper(palette);
+    let (ink, paper) = palette.ink_and_paper();
     let grid = Grid::new(cell, angle);
     let mut out = input.clone();
     for y in 0..input.height() {
@@ -214,7 +203,7 @@ pub fn modulation(
     amplitude: f32,
     frequency: f32,
 ) -> Image {
-    let (ink, paper) = ink_and_paper(palette);
+    let (ink, paper) = palette.ink_and_paper();
     let grid = Grid::new(spacing, angle);
     let mut out = input.clone();
     for y in 0..input.height() {
@@ -255,9 +244,6 @@ pub fn beehive(
     spread: f32,
     lines: f32,
 ) -> Image {
-    const BAYER4: [f32; 16] = [
-        0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.,
-    ];
     let s = cell.max(2.0);
     // Glitched bitmap: mix in a Bayer pattern stretched vertically into dotted lines.
     let k = (lines / 20.0).clamp(0.0, 1.0);
@@ -279,7 +265,7 @@ pub fn beehive(
             let mut t = d.clamp(0.0, 1.0) - 0.5;
             if k > 0.0 {
                 let by = (y as f32 / stretch) as u32;
-                let b = (BAYER4[((by % 4) * 4 + x % 4) as usize] + 0.5) / 16.0 - 0.5;
+                let b = (BAYER4[((by % 4) * 4 + x % 4) as usize] as f32 + 0.5) / 16.0 - 0.5;
                 t = t * (1.0 - k) + b * k;
             }
             let p = input.get(x, y);
@@ -409,6 +395,7 @@ fn hex_round(q: f32, r: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Rgb;
 
     fn coverage(img: &Image, ink: Rgb) -> f32 {
         img.pixels()

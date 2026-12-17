@@ -33,18 +33,26 @@ impl Preset {
     /// so presets from older and newer versions load as well as they can.
     pub fn from_json(s: &str) -> Result<Preset, String> {
         let p: Preset = serde_json::from_str(s).map_err(|e| e.to_string())?;
-        if p.format != FORMAT {
-            return Err(format!("not a dither-forge preset (format {:?})", p.format));
-        }
-        if p.version > VERSION {
-            log::warn!(
-                "preset {:?} has version {} (newer than {VERSION}); loading anyway",
-                p.name,
-                p.version
-            );
-        }
+        check_header("preset", &p.format, p.version, FORMAT, VERSION)?;
         Ok(p)
     }
+}
+
+/// Reject a file of another format; accept newer versions with a warning.
+pub(crate) fn check_header(
+    kind: &str,
+    format: &str,
+    version: u32,
+    expected: &str,
+    current: u32,
+) -> Result<(), String> {
+    if format != expected {
+        return Err(format!("not a dither-forge {kind} (format {format:?})"));
+    }
+    if version > current {
+        log::warn!("{kind} version {version} is newer than {current}; loading anyway");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

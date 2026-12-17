@@ -1,6 +1,6 @@
 //! Image adjustments applied before dithering.
 
-use crate::color::luma;
+use crate::color::pixel_luma;
 use crate::Image;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,7 +123,7 @@ impl Adjustments {
         if self.saturation != 0.0 {
             let s = 1.0 + self.saturation.clamp(-1.0, 1.0);
             for p in img.pixels_mut() {
-                let y = luma(p[0] as f32, p[1] as f32, p[2] as f32);
+                let y = pixel_luma(p);
                 for v in &mut p[..3] {
                     *v = (y + (*v as f32 - y) * s).round().clamp(0.0, 255.0) as u8;
                 }

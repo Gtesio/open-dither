@@ -15,8 +15,13 @@ use std::sync::{Mutex, OnceLock};
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const KEEP_OLD: usize = 3;
 
+/// The app's standard folders (data, config).
+pub fn dirs() -> Option<directories::ProjectDirs> {
+    directories::ProjectDirs::from("", "", "dither-forge")
+}
+
 pub fn data_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "dither-forge").map(|d| d.data_dir().to_path_buf())
+    dirs().map(|d| d.data_dir().to_path_buf())
 }
 
 pub fn log_dir() -> Option<PathBuf> {

@@ -3,7 +3,7 @@
 //! With `tint`, the paper takes the nearest *other* palette colour of the smoothed
 //! source, which gives the look of a hand-coloured print.
 
-use crate::color::{luma, Matcher};
+use crate::color::{pixel_luma, Matcher};
 use crate::{Image, Palette, Rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -67,7 +67,7 @@ impl Field {
         let v = img
             .pixels()
             .iter()
-            .map(|p| 1.0 - luma(p[0] as f32, p[1] as f32, p[2] as f32) / 255.0)
+            .map(|p| 1.0 - pixel_luma(p) / 255.0)
             .collect();
         Field {
             w: img.width() as usize,
@@ -233,12 +233,7 @@ pub fn apply(input: &Image, palette: &Palette, matcher: &Matcher, p: WoodcutPara
         .filter(|&c| c != ink)
         .collect();
     let tint = p.tint && paper_cols.len() >= 2;
-    let plain_paper = palette
-        .colors
-        .iter()
-        .copied()
-        .max_by(|a, b| a.luma().total_cmp(&b.luma()))
-        .unwrap_or(Rgb(255, 255, 255));
+    let plain_paper = palette.lightest().unwrap_or(Rgb(255, 255, 255));
     let soft = if tint {
         Some(blur_rgb(input, p.smoothing + 2.0))
     } else {

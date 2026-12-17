@@ -5,9 +5,10 @@
 //! value, a keyframe is set at the current frame. Values without keyframes are shared
 //! by every frame.
 
+use crate::i18n::t;
 use crate::video_io::{self, Progress, Stream, VideoInfo};
 use crate::{to_texture, App, Source};
-use dither_core::timeline::{self, Timeline};
+use dither_core::timeline::Timeline;
 use dither_core::{Image, Settings};
 use eframe::egui;
 use std::path::PathBuf;
@@ -53,7 +54,7 @@ impl VideoState {
     }
 
     /// The still image at preview size (cached).
-    fn still_frame(&mut self) -> Option<Image> {
+    fn still_frame(&mut self) -> Option<Arc<Image>> {
         let full = self.still.as_ref()?;
         let factor = full.width().div_ceil(self.size.0.max(1)).max(1);
         let fresh = self
@@ -67,7 +68,7 @@ impl VideoState {
                 full.clone()
             });
         }
-        self.still_preview.as_ref().map(|p| (**p).clone())
+        self.still_preview.clone()
     }
 
     /// New length and rate for an animated still. Keyframes keep their time in seconds.
@@ -103,8 +104,7 @@ impl App {
     }
 
     pub fn open_video_dialog(&mut self, ctx: &egui::Context) {
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif"]);
+        let mut dialog = rfd::FileDialog::new().add_filter("Video", video_io::VIDEO_EXTS);
         if let Some(dir) = &self.prefs.last_open_dir {
             dialog = dialog.set_directory(dir);
         }
@@ -118,7 +118,10 @@ impl App {
             Ok(i) => i,
             Err(e) => {
                 self.status = crate::trf!(
-                    "Impossibile aprire il video {}: {e}. Serve ffmpeg installato (vedi Impostazioni).", "Can't open the video {}: {e}. ffmpeg must be installed (see Settings).",
+                    "Impossibile aprire il video {}: {e}. Serve ffmpeg installato \
+                            (vedi Impostazioni).",
+                    "Can't open the video {}: {e}. ffmpeg must be installed (see \
+                            Settings).",
                     path.display()
                 );
                 return;
@@ -239,7 +242,7 @@ impl App {
     }
 
     /// Show a decoded frame as the current source image.
-    fn show_frame(&mut self, ctx: &egui::Context, index: u32, img: Image) {
+    fn show_frame(&mut self, ctx: &egui::Context, index: u32, img: Arc<Image>) {
         let Some(v) = self.video.as_mut() else { return };
         v.frame = index.min(v.last_frame());
         let factor = (v.info.width as f32 / img.width() as f32).round().max(1.0) as u32;
@@ -253,9 +256,15 @@ impl App {
         }
         // Keyframed values for this frame.
         self.settings = v.timeline.apply_tracks(&self.settings, v.frame);
-        self.committed = self.settings.clone();
-        self.tex_original = Some(to_texture(ctx, "original", &img));
-        let img = Arc::new(img);
+        self.history.reset_to(&self.settings);
+        // An animated still shows the same image every frame: upload it once.
+        let same = self
+            .source
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(&s.preview, &img));
+        if !same || self.tex_original.is_none() {
+            self.tex_original = Some(to_texture(ctx, "original", &img));
+        }
         let full = v.still.clone().unwrap_or_else(|| img.clone());
         self.source = Some(Source {
             path,
@@ -290,7 +299,7 @@ impl App {
     /// Advance playback, apply seeks and collect decoded frames. Call once per UI frame,
     /// before the UI is drawn.
     pub fn video_tick(&mut self, ctx: &egui::Context) {
-        let busy = self.busy;
+        let busy = self.busy();
         let Some(v) = self.video.as_mut() else { return };
         // Thumbnails.
         if let Some(rx) = &v.thumbs_rx {
@@ -330,7 +339,7 @@ impl App {
             if let Ok((f, r)) = rx.try_recv() {
                 v.single = None;
                 match r {
-                    Ok(img) => shown = Some((f, img)),
+                    Ok(img) => shown = Some((f, Arc::new(img))),
                     Err(e) => {
                         self.status = crate::trf!(
                             "Fotogramma non decodificato: {e}",
@@ -378,7 +387,7 @@ impl App {
                 if let Some(s) = &v.stream {
                     match s.rx.try_recv() {
                         Ok((f, img)) => {
-                            shown = Some((f, img));
+                            shown = Some((f, Arc::new(img)));
                             v.next_due = now + Duration::from_secs_f64(1.0 / v.info.fps);
                         }
                         Err(TryRecvError::Empty) => {}
@@ -400,15 +409,17 @@ impl App {
         }
         // Export progress.
         if let Some(p) = self.video.as_ref().and_then(|v| v.export.clone()) {
-            ctx.request_repaint_after(Duration::from_millis(100));
-            let g = p.lock().unwrap();
-            if g.finished {
+            let mut g = p.lock().unwrap();
+            if !g.finished {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            } else if !g.reported {
+                g.reported = true;
                 self.status = match &g.error {
                     Some(e) => crate::trf!(
                         "Esportazione video non riuscita: {e}",
                         "Video export failed: {e}"
                     ),
-                    None => crate::i18n::t("Video esportato", "Video exported").into(),
+                    None => t("Video esportato", "Video exported").into(),
                 };
             }
         }
@@ -422,12 +433,15 @@ impl App {
             return;
         }
         let frame = v.frame;
+        let (Ok(a), Ok(b)) = (
+            serde_json::to_value(before),
+            serde_json::to_value(&self.settings),
+        ) else {
+            return;
+        };
         for t in v.timeline.tracks.iter_mut().filter(|t| !t.keys.is_empty()) {
-            let (a, b) = (
-                timeline::get(before, &t.path),
-                timeline::get(&self.settings, &t.path),
-            );
-            if let (Some(a), Some(b)) = (a, b) {
+            let value = |v: &serde_json::Value| v.pointer(&t.path).and_then(|x| x.as_f64());
+            if let (Some(a), Some(b)) = (value(&a), value(&b)) {
                 if a != b {
                     t.set(frame, b);
                 }
@@ -463,154 +477,6 @@ impl App {
             v.timeline.clone(),
             opts,
         ));
-        self.status = crate::i18n::t("Esportazione video in corso…", "Exporting video…").into();
-    }
-}
-
-/// Short Italian label for an animatable settings path.
-pub fn param_label(settings: &Settings, path: &str) -> String {
-    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let key = parts.last().copied().unwrap_or("");
-    let name = match key {
-        "strength" => crate::i18n::t("Intensità", "Intensity"),
-        "spread" => crate::i18n::t("Ampiezza soglia", "Threshold spread"),
-        "cell" => crate::i18n::t("Dimensione cella", "Cell size"),
-        "angle" => crate::i18n::t("Angolo", "Angle"),
-        "spacing" => crate::i18n::t("Distanza linee", "Line spacing"),
-        "amplitude" => crate::i18n::t("Ampiezza onda", "Wave amplitude"),
-        "frequency" => crate::i18n::t("Frequenza", "Frequency"),
-        "smoothing" => crate::i18n::t("Semplificazione", "Simplification"),
-        "scale" => crate::i18n::t("Scala pixel", "Pixel scale"),
-        "brightness" => crate::i18n::t("Luminosità", "Brightness"),
-        "exposure" => crate::i18n::t("Esposizione", "Exposure"),
-        "contrast" => crate::i18n::t("Contrasto", "Contrast"),
-        "gamma" => "Gamma",
-        "saturation" => crate::i18n::t("Saturazione", "Saturation"),
-        "blur" => crate::i18n::t("Sfocatura", "Blur"),
-        "sharpen" => crate::i18n::t("Nitidezza", "Sharpen"),
-        "rotation" => crate::i18n::t("Rotazione", "Rotation"),
-        "offset_x" => crate::i18n::t("Spostamento X", "Offset X"),
-        "offset_y" => crate::i18n::t("Spostamento Y", "Offset Y"),
-        "threshold" => crate::i18n::t("Soglia", "Threshold"),
-        "radius" => crate::i18n::t("Raggio", "Radius"),
-        "intensity" => crate::i18n::t("Intensità", "Intensity"),
-        "quality" => crate::i18n::t("Qualità", "Quality"),
-        "corruption" => crate::i18n::t("Corruzione", "Corruption"),
-        "low" => crate::i18n::t("Minimo", "Minimum"),
-        "high" => crate::i18n::t("Massimo", "Maximum"),
-        "max_shift" => crate::i18n::t("Spostamento massimo", "Maximum shift"),
-        "probability" => crate::i18n::t("Probabilità", "Probability"),
-        "band" => crate::i18n::t("Altezza bande", "Band height"),
-        "seed" => crate::i18n::t("Seme", "Seed"),
-        "offset" => crate::i18n::t("Spostamento caratteri", "Character offset"),
-        "size" => crate::i18n::t("Dimensione", "Size"),
-        "feather" => crate::i18n::t("Sfumatura fasce", "Band feather"),
-        "tone" => crate::i18n::t("Tono", "Tone"),
-        "highlights" => crate::i18n::t("Luci", "Highlights"),
-        "hue" => crate::i18n::t("Tonalità", "Hue"),
-        "denoise" => crate::i18n::t("Riduzione rumore", "Noise reduction"),
-        "falloff" => crate::i18n::t("Attenuazione", "Falloff"),
-        "length" => crate::i18n::t("Lunghezza scie", "Trail length"),
-        "stagger" => crate::i18n::t("Sfalsamento", "Stagger"),
-        "gleam" => crate::i18n::t("Ombra ↔ luce", "Shadow ↔ light"),
-        "opacity" => crate::i18n::t("Opacità", "Opacity"),
-        "zoom" => "Zoom",
-        "center_x" => crate::i18n::t("Centro X", "Centre X"),
-        "center_y" => crate::i18n::t("Centro Y", "Centre Y"),
-        "amount" => crate::i18n::t("Quantità", "Amount"),
-        "softness" => crate::i18n::t("Morbidezza", "Softness"),
-        "distance" => crate::i18n::t("Distanza", "Distance"),
-        "red" => crate::i18n::t("Rosso", "Red"),
-        "green" => crate::i18n::t("Verde", "Green"),
-        "blue" => crate::i18n::t("Blu", "Blue"),
-        "toner" => crate::i18n::t("Polvere di toner", "Toner dust"),
-        "streaks" => crate::i18n::t("Strisce", "Streaks"),
-        "block_shift" => crate::i18n::t("Righe di blocchi spostate", "Shifted block rows"),
-        "channel_swap" => crate::i18n::t("Canali scambiati", "Swapped channels"),
-        "scanline_offset" => crate::i18n::t("Linee sfalsate", "Offset lines"),
-        "block_scramble" => crate::i18n::t("Blocchi rimescolati", "Scrambled blocks"),
-        "interlace" => crate::i18n::t("Interlacciamento rotto", "Broken interlace"),
-        "rotation_jitter" => crate::i18n::t("Rotazione casuale", "Random rotation"),
-        "flicker" => crate::i18n::t("Sfarfallio", "Flicker"),
-        "aspect" => crate::i18n::t("Proporzione", "Aspect ratio"),
-        "black" => crate::i18n::t("Punto del nero", "Black point"),
-        "phase" => crate::i18n::t("Fase", "Phase"),
-        "wavelength" => crate::i18n::t("Lunghezza d'onda", "Wavelength"),
-        "period" => crate::i18n::t("Periodo", "Period"),
-        "split" => crate::i18n::t("Separazione colori", "Colour split"),
-        "darkness" => crate::i18n::t("Scurimento", "Darkening"),
-        "phosphor" => crate::i18n::t("Fosfori RGB", "RGB phosphors"),
-        "roll" => crate::i18n::t("Scorrimento", "Roll"),
-        "bits" => crate::i18n::t("Bit per canale", "Bits per channel"),
-        "position" => crate::i18n::t("Posizione banda", "Band position"),
-        "shift" => crate::i18n::t("Slittamento", "Slip"),
-        "noise" => crate::i18n::t("Rumore", "Noise"),
-        "bleed" => crate::i18n::t("Sbavatura colore", "Colour bleed"),
-        "canvas" => crate::i18n::t("Tela", "Canvas"),
-        "strokes" => crate::i18n::t("Segni del pennello", "Brush marks"),
-        "white" => crate::i18n::t("Punto del bianco", "White point"),
-        "x" => crate::i18n::t("Posizione X", "Position X"),
-        "y" => crate::i18n::t("Posizione Y", "Position Y"),
-        "rays" => crate::i18n::t("Raggi", "Rays"),
-        "streak" => crate::i18n::t("Striscia anamorfica", "Anamorphic streak"),
-        "halo" => crate::i18n::t("Alone", "Halo"),
-        "ghosts" => crate::i18n::t("Riflessi", "Ghosts"),
-        "horizon_y" => crate::i18n::t("Altezza orizzonte", "Horizon height"),
-        "sun_x" => crate::i18n::t("Sole X", "Sun X"),
-        "sun_y" => crate::i18n::t("Sole Y", "Sun Y"),
-        "sun_size" => crate::i18n::t("Dimensione sole", "Sun size"),
-        "haze" => crate::i18n::t("Foschia", "Haze"),
-        "clouds" => crate::i18n::t("Nuvole", "Clouds"),
-        "cloud_scale" => crate::i18n::t("Scala nuvole", "Cloud scale"),
-        "time" => crate::i18n::t("Tempo", "Time"),
-        "height" => crate::i18n::t("Altezza", "Height"),
-        "count" => crate::i18n::t("Quantità", "Amount"),
-        "jitter" => crate::i18n::t("Variazione", "Variation"),
-        "glow" => crate::i18n::t("Bagliore", "Glow"),
-        "drift_x" => crate::i18n::t("Deriva X", "Drift X"),
-        "drift_y" => crate::i18n::t("Deriva Y", "Drift Y"),
-        "twinkle" => crate::i18n::t("Scintillio", "Twinkle"),
-        other => other,
-    };
-    match parts.first().copied() {
-        Some("effects") => {
-            let i: usize = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-            let fx = settings
-                .effects
-                .get(i)
-                .map(|l| crate::effects_ui::effect_label(&l.effect))
-                .unwrap_or(crate::i18n::t("Effetto", "Effect"));
-            format!("{fx} · {name}")
-        }
-        Some("adjustments") => crate::trf!("Immagine · {name}", "Image · {name}"),
-        Some("light") => {
-            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-            let g = settings
-                .light
-                .layers
-                .get(i)
-                .map(|l| crate::ui_light::generator_label(&l.generator))
-                .unwrap_or(crate::i18n::t("Luce", "Light"));
-            format!("{g} · {name}")
-        }
-        Some("ascii") => format!("ASCII · {name}"),
-        Some("shapes") if parts.get(1) == Some(&"bands") => {
-            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-            crate::trf!(
-                "Forme · fascia {} · {name}",
-                "Shapes · band {} · {name}",
-                i + 1
-            )
-        }
-        Some("shapes") if parts.get(1) == Some(&"stops") => {
-            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-            crate::trf!(
-                "Forme · inizio fascia {}",
-                "Shapes · start of band {}",
-                i + 2
-            )
-        }
-        Some("shapes") => crate::trf!("Forme · {name}", "Shapes · {name}"),
-        _ => name.to_string(),
+        self.status = t("Esportazione video in corso…", "Exporting video…").into();
     }
 }

@@ -132,17 +132,38 @@ impl Timeline {
         if self.is_empty() {
             return base.clone();
         }
-        let Ok(mut v) = serde_json::to_value(base) else {
+        let Ok(v) = serde_json::to_value(base) else {
             return base.clone();
         };
+        // JSON doesn't say whether an integer field is signed: write negative values first,
+        // and clamp them to 0 if the settings then fail to parse.
+        [true, false]
+            .into_iter()
+            .find_map(|signed| {
+                let mut v = v.clone();
+                self.write_tracks(&mut v, frame, signed);
+                if reseed && self.reseed_every > 0 {
+                    reseed_all(&mut v, (frame / self.reseed_every) as u64);
+                }
+                serde_json::from_value(v).ok()
+            })
+            .unwrap_or_else(|| base.clone())
+    }
+
+    /// Write every track's value at `frame` into `v`.
+    fn write_tracks(&self, v: &mut Value, frame: u32, signed: bool) {
         for t in &self.tracks {
             if let (Some(val), Some(slot)) = (
                 t.value_at(frame as f64, self.interp),
                 v.pointer_mut(&t.path),
             ) {
                 *slot = match slot {
-                    Value::Number(n) if n.is_u64() || n.is_i64() => {
-                        Value::from(val.round().max(0.0) as u64)
+                    Value::Number(n) if n.is_i64() || n.is_u64() => {
+                        if signed && val < 0.0 {
+                            Value::from(val.round() as i64)
+                        } else {
+                            Value::from(val.round().max(0.0) as u64)
+                        }
                     }
                     _ => serde_json::Number::from_f64(val)
                         .map(Value::Number)
@@ -150,23 +171,6 @@ impl Timeline {
                 };
             }
         }
-        if reseed && self.reseed_every > 0 {
-            let step = (frame / self.reseed_every) as u64;
-            if let Some(Value::Array(effects)) = v.pointer_mut("/effects") {
-                for e in effects {
-                    if let Some(Value::Number(n)) = e.pointer_mut("/effect/seed") {
-                        let s = n.as_u64().unwrap_or(0).wrapping_add(step * 7919) % u32::MAX as u64;
-                        *n = s.into();
-                    }
-                }
-            }
-            // Flickering ASCII characters.
-            if let Some(Value::Number(n)) = v.pointer_mut("/ascii/seed") {
-                let s = n.as_u64().unwrap_or(0).wrapping_add(step * 7919) % u32::MAX as u64;
-                *n = s.into();
-            }
-        }
-        serde_json::from_value(v).unwrap_or_else(|_| base.clone())
     }
 
     /// Process one video frame: animated settings plus temporal effects.
@@ -175,14 +179,28 @@ impl Timeline {
         if self.pattern_every == 0 {
             return crate::process(input, &s);
         }
-        // Move the image under a fixed pattern by a pseudo-random offset, then move back.
+        // Move the image under a fixed pattern by a pseudo-random offset (in pixels).
         let step = frame / self.pattern_every;
         let h = step.wrapping_mul(2_654_435_761).rotate_left(13);
         let unit = s.scale.max(1);
-        let (dx, dy) = ((h % 8) * unit, ((h >> 8) % 8) * unit);
-        let shifted = pad_top_left(input, dx, dy);
-        let out = crate::process(&shifted, &s);
-        crop(&out, dx, dy, input.width(), input.height())
+        crate::process_offset(input, &s, ((h % 8) * unit, ((h >> 8) % 8) * unit))
+    }
+}
+
+/// Advance the effect seeds and the ASCII seed (flickering characters) by `step`.
+fn reseed_all(v: &mut Value, step: u64) {
+    let bump = |n: &mut serde_json::Number| {
+        *n = (n.as_u64().unwrap_or(0).wrapping_add(step * 7919) % u32::MAX as u64).into();
+    };
+    if let Some(Value::Array(effects)) = v.pointer_mut("/effects") {
+        for e in effects {
+            if let Some(Value::Number(n)) = e.pointer_mut("/effect/seed") {
+                bump(n);
+            }
+        }
+    }
+    if let Some(Value::Number(n)) = v.pointer_mut("/ascii/seed") {
+        bump(n);
     }
 }
 
@@ -222,35 +240,6 @@ pub fn animatable(settings: &Settings) -> Vec<String> {
 /// Read a numeric value of `settings` by JSON pointer.
 pub fn get(settings: &Settings, path: &str) -> Option<f64> {
     serde_json::to_value(settings).ok()?.pointer(path)?.as_f64()
-}
-
-fn pad_top_left(img: &Image, dx: u32, dy: u32) -> Image {
-    if dx == 0 && dy == 0 {
-        return img.clone();
-    }
-    let (w, h) = (img.width(), img.height());
-    let mut out = Image::new(w + dx, h + dy, [0, 0, 0, 255]);
-    for y in 0..h + dy {
-        for x in 0..w + dx {
-            let sx = x.saturating_sub(dx).min(w - 1);
-            let sy = y.saturating_sub(dy).min(h - 1);
-            out.set(x, y, img.get(sx, sy));
-        }
-    }
-    out
-}
-
-fn crop(img: &Image, x0: u32, y0: u32, w: u32, h: u32) -> Image {
-    if x0 == 0 && y0 == 0 && img.width() == w && img.height() == h {
-        return img.clone();
-    }
-    let mut out = Image::new(w, h, [0, 0, 0, 255]);
-    for y in 0..h {
-        for x in 0..w {
-            out.set(x, y, img.get(x + x0, y + y0));
-        }
-    }
-    out
 }
 
 /// Ready-made animations. Each one adjusts the settings when it needs to (switching to
@@ -488,5 +477,29 @@ mod tests {
         assert_ne!(a, b);
         let s = tl.settings_at(&base, 2);
         assert_ne!(s.effects, base.effects);
+    }
+
+    #[test]
+    fn animates_signed_integers_below_zero() {
+        let mut base = Settings::default();
+        let glow = Effect::all()
+            .into_iter()
+            .find(|e| matches!(e, Effect::NeoGlow { .. }))
+            .unwrap();
+        base.effects.push(Layer::new(glow));
+        let mut tl = Timeline::default();
+        let tr = tl.track_mut("/effects/0/effect/offset");
+        tr.set(0, -20.0);
+        tr.set(10, 20.0);
+        assert_eq!(
+            get(&tl.settings_at(&base, 0), "/effects/0/effect/offset"),
+            Some(-20.0)
+        );
+        // Unsigned values still clamp to 0 instead of discarding the frame.
+        let s = tl.track_mut("/scale");
+        s.set(0, -3.0);
+        let at0 = tl.settings_at(&base, 0);
+        assert_eq!(at0.scale, 0);
+        assert_eq!(get(&at0, "/effects/0/effect/offset"), Some(0.0));
     }
 }

@@ -12,8 +12,7 @@ pub struct Library {
 
 impl Library {
     pub fn load() -> Self {
-        let dir = directories::ProjectDirs::from("", "", "dither-forge")
-            .map(|d| d.data_dir().join("palettes"));
+        let dir = crate::logging::data_dir().map(|d| d.join("palettes"));
         let mut palettes = Palette::builtins();
         if let Some(dir) = &dir {
             if let Ok(entries) = std::fs::read_dir(dir) {

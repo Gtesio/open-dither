@@ -4,9 +4,8 @@
 //! plain RGBA8 buffers ([`Image`]) so the same code can be driven by the egui app,
 //! a CLI, or another host such as Godot (through a `godot-rust`/GDExtension wrapper).
 //!
-//! The processing pipeline is: [`adjust::Adjustments`] → [`dither::Algorithm`] with a
-//! [`Palette`] → output image. Everything is described by [`Settings`], which is
-//! serialisable so it can be saved as a preset.
+//! [`process`] runs the whole pipeline, described by [`Settings`] (serialisable, so it
+//! can be saved as a preset).
 
 pub mod adjust;
 pub mod ascii;
@@ -16,11 +15,11 @@ pub mod compat;
 pub mod dither;
 pub mod effects;
 pub mod export;
-pub mod fx;
 pub mod image;
 #[cfg(feature = "io")]
 pub mod io;
 pub mod light;
+mod noise;
 pub mod palette;
 pub mod palette_edit;
 #[cfg(feature = "serde")]
@@ -95,17 +94,28 @@ impl Default for Settings {
 }
 
 /// Run the full pipeline on `input` and return a new image of the same size:
-/// adjustments → "before" effects → dither / ASCII / shapes → upscale → "after" effects.
+/// adjustments → "before" light and effects → dither / ASCII / shapes → upscale →
+/// "after" light and effects.
 pub fn process(input: &Image, settings: &Settings) -> Image {
+    process_offset(input, settings, (0, 0))
+}
+
+/// [`process`] with the dither / ASCII / shapes stage moved by `offset` pixels against the
+/// image (the image moves under a fixed pattern); everything else stays in place.
+pub(crate) fn process_offset(input: &Image, settings: &Settings, offset: (u32, u32)) -> Image {
     let start = std::time::Instant::now();
     let scale = effective_scale(settings);
-    let mut out = process_cells(input, settings);
+    let work = prepare(input, settings);
+    let (dx, dy) = (offset.0 / scale, offset.1 / scale);
+    let mut out = if dx == 0 && dy == 0 {
+        render(work, settings)
+    } else {
+        render(work.pad_top_left(dx, dy), settings).crop(dx, dy, work.width(), work.height())
+    };
     if scale > 1 {
         out = out.upscale_nearest(scale, input.width(), input.height());
     }
-    if settings.light.stage == Stage::After && settings.light.is_active() {
-        settings.light.apply(&mut out);
-    }
+    settings.light.apply_stage(Stage::After, &mut out);
     effects::apply_stage(&settings.effects, Stage::After, &mut out);
     log::debug!(
         "processed {}x{} with {} (scale {scale}, {} effects) in {:?}",
@@ -124,7 +134,7 @@ pub fn process(input: &Image, settings: &Settings) -> Image {
 }
 
 /// Pixel scale used by the pipeline: ASCII and shapes have their own cell size.
-fn effective_scale(settings: &Settings) -> u32 {
+pub(crate) fn effective_scale(settings: &Settings) -> u32 {
     match settings.mode {
         Mode::Dither => settings.scale.max(1),
         Mode::Ascii | Mode::Shapes | Mode::Clean => 1,
@@ -140,9 +150,7 @@ fn prepare(input: &Image, settings: &Settings) -> Image {
         input.clone()
     };
     settings.adjustments.apply(&mut work);
-    if settings.light.stage == Stage::Before && settings.light.is_active() {
-        settings.light.apply(&mut work);
-    }
+    settings.light.apply_stage(Stage::Before, &mut work);
     effects::apply_stage(&settings.effects, Stage::Before, &mut work);
     work
 }
@@ -150,7 +158,11 @@ fn prepare(input: &Image, settings: &Settings) -> Image {
 /// The processed image at `1/scale` resolution (one pixel per dither cell), before the
 /// "after" effects. Used for vector export.
 pub fn process_cells(input: &Image, settings: &Settings) -> Image {
-    let work = prepare(input, settings);
+    render(prepare(input, settings), settings)
+}
+
+/// The dither / ASCII / shapes stage on an already prepared image.
+fn render(work: Image, settings: &Settings) -> Image {
     match settings.mode {
         Mode::Dither => settings
             .algorithm

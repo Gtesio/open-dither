@@ -7,18 +7,14 @@ pub use image::ImageError;
 
 /// Load a PNG or JPG file as RGBA8.
 pub fn load(path: impl AsRef<Path>) -> Result<Image, ImageError> {
-    let img = image::open(path)?.to_rgba8();
+    let img = image::open(path)?.into_rgba8();
     let (w, h) = img.dimensions();
     Ok(Image::from_rgba8(w, h, img.as_raw()).expect("RgbaImage has the right length"))
 }
 
 /// Save as PNG (or any format inferred from the extension that the `image` crate supports).
 pub fn save(img: &Image, path: impl AsRef<Path>) -> Result<(), ImageError> {
-    let jpeg = path
-        .as_ref()
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
-    if jpeg {
+    if has_ext(path.as_ref(), &["jpg", "jpeg"]) {
         // JPEG has no alpha: flatten onto black.
         let rgb: Vec<u8> = img
             .as_rgba8()
@@ -47,6 +43,16 @@ pub fn save(img: &Image, path: impl AsRef<Path>) -> Result<(), ImageError> {
     )
 }
 
+/// Extensions [`load`] reads.
+pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg"];
+
+/// Whether `path` has one of `exts` (case-insensitive, without the dot).
+pub fn has_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 /// Output format for [`batch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchFormat {
@@ -59,19 +65,15 @@ pub fn list_images(dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
     let mut v: Vec<_> = std::fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                    matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")
-                })
-        })
+        .filter(|p| p.is_file() && has_ext(p, IMAGE_EXTS))
         .collect();
     v.sort();
     Ok(v)
 }
 
 /// Process every file in `inputs` with `settings` and write the results to `out_dir`
-/// as `<name>-dithered.<ext>`. `progress(done, total, path)` is called before each
+/// as `<name>-dithered.<ext>` (`<name>-<source ext>-dithered.<ext>` when two inputs share
+/// a name). `progress(done, total, path)` is called before each
 /// file; return `false` from it to cancel. Returns one result per processed file.
 pub fn batch(
     inputs: &[std::path::PathBuf],
@@ -93,10 +95,7 @@ pub fn batch(
             log::info!("batch cancelled after {i} of {} files", inputs.len());
             break;
         }
-        let stem = input
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "image".into());
+        let stem = output_stem(input, inputs);
         let result = load(input)
             .map_err(|e| e.to_string())
             .and_then(|img| match format {
@@ -108,12 +107,7 @@ pub fn batch(
                 }
                 BatchFormat::Svg => {
                     let out = out_dir.join(format!("{stem}-dithered.svg"));
-                    let cells = crate::process_cells(&img, settings);
-                    let text = crate::export::svg(
-                        &cells,
-                        settings.scale.max(1) as f32,
-                        crate::export::SvgColors::All,
-                    );
+                    let text = crate::export::svg_of(&img, settings, crate::export::SvgColors::All);
                     std::fs::write(&out, text)
                         .map(|()| out)
                         .map_err(|e| e.to_string())
@@ -127,6 +121,22 @@ pub fn batch(
     }
     progress(results.len(), inputs.len(), Path::new(""));
     results
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "image".into())
+}
+
+/// Output name for `input`: its stem, plus its extension if another input has the same stem.
+fn output_stem(input: &Path, inputs: &[std::path::PathBuf]) -> String {
+    let name = stem(input);
+    if inputs.iter().filter(|p| stem(p) == name).count() < 2 {
+        return name;
+    }
+    let ext = input.extension().unwrap_or_default().to_string_lossy();
+    format!("{name}-{ext}")
 }
 
 #[cfg(test)]
@@ -175,5 +185,12 @@ mod tests {
         let a = load(out.join("a-dithered.png")).unwrap();
         assert_eq!((a.width(), a.height()), (8, 6));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn output_names_stay_unique() {
+        let inputs: Vec<std::path::PathBuf> = ["a.jpg", "a.png", "b.png"].map(Into::into).into();
+        let names: Vec<_> = inputs.iter().map(|p| output_stem(p, &inputs)).collect();
+        assert_eq!(names, ["a-jpg", "a-png", "b"]);
     }
 }

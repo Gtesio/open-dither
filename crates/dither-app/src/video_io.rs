@@ -4,6 +4,7 @@
 //! of `ffmpeg` itself), the folder of the dither-forge executable, then `PATH`.
 //! GIF and PNG-sequence export are written in Rust and need only the decoder.
 
+use crate::i18n::t;
 use dither_core::timeline::Timeline;
 use dither_core::{io, Image, Settings};
 use std::io::{Read, Write};
@@ -60,13 +61,12 @@ pub fn available() -> bool {
     })
 }
 
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "mpg", "mpeg", "wmv",
+];
+
 pub fn is_video(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        matches!(
-            e.to_ascii_lowercase().as_str(),
-            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "gif" | "mpg" | "mpeg" | "wmv"
-        )
-    })
+    dither_core::io::has_ext(path, VIDEO_EXTS)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,7 +134,7 @@ pub fn probe(path: &Path) -> Result<VideoInfo, String> {
     let video = streams
         .iter()
         .find(|s| s["codec_type"] == "video")
-        .ok_or(crate::i18n::t("nessuna traccia video", "no video track"))?;
+        .ok_or(t("nessuna traccia video", "no video track"))?;
     let width = video["width"].as_u64().unwrap_or(0) as u32;
     let height = video["height"].as_u64().unwrap_or(0) as u32;
     let fps = video["avg_frame_rate"]
@@ -152,7 +152,7 @@ pub fn probe(path: &Path) -> Result<VideoInfo, String> {
         .filter(|&n| n > 0)
         .unwrap_or_else(|| (duration * fps).round().max(1.0) as u32);
     if width == 0 || height == 0 {
-        return Err(crate::i18n::t("dimensioni del video non valide", "invalid video size").into());
+        return Err(t("dimensioni del video non valide", "invalid video size").into());
     }
     Ok(VideoInfo {
         width,
@@ -200,7 +200,7 @@ pub fn decode_frame(
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Image::from_rgba8(size.0, size.1, &out.stdout[..n])
-        .ok_or_else(|| crate::i18n::t("frame non valido", "invalid frame").into())
+        .ok_or_else(|| t("frame non valido", "invalid frame").into())
 }
 
 /// Frames decoded in a background thread, in order, starting from `first`.
@@ -224,10 +224,10 @@ impl Stream {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| crate::trf!("ffmpeg non trovato ({e})", "ffmpeg not found ({e})"))?;
-        let mut out = child.stdout.take().ok_or(crate::i18n::t(
-            "nessun output da ffmpeg",
-            "no output from ffmpeg",
-        ))?;
+        let mut out = child
+            .stdout
+            .take()
+            .ok_or(t("nessun output da ffmpeg", "no output from ffmpeg"))?;
         let (tx, rx) = sync_channel(buffer.max(1));
         std::thread::Builder::new()
             .name("video-decode".into())
@@ -284,6 +284,8 @@ pub struct Progress {
     pub done: u32,
     pub total: u32,
     pub finished: bool,
+    /// The result has been shown in the status bar.
+    pub reported: bool,
     pub cancel: bool,
     pub error: Option<String>,
 }
@@ -316,7 +318,7 @@ pub fn export(
                 run_export(&source, &info, &settings, &timeline, &opts, &p)
             }))
             .unwrap_or_else(|_| {
-                Err(crate::i18n::t(
+                Err(t(
                     "l'esportazione si è interrotta (report di crash salvato)",
                     "the export stopped (crash report saved)",
                 )
@@ -335,11 +337,156 @@ pub fn export(
     progress
 }
 
-/// Receives each processed frame; called once more with `u32::MAX` to finish.
 /// Numbered frames to process, in order.
-type Frames = Box<dyn Iterator<Item = (u32, Image)>>;
+type Frames = Box<dyn Iterator<Item = (u32, Arc<Image>)>>;
 
-type Sink = Box<dyn FnMut(u32, &Image) -> Result<(), String>>;
+/// Where processed frames are written.
+enum Sink {
+    Ffmpeg {
+        child: std::process::Child,
+        stdin: std::process::ChildStdin,
+    },
+    Gif {
+        enc: gif::Encoder<std::io::BufWriter<std::fs::File>>,
+        /// Source frames per GIF frame, and the next source frame to keep.
+        step: f64,
+        next: f64,
+        delay: u16,
+    },
+    Png {
+        dir: PathBuf,
+        stem: String,
+    },
+}
+
+impl Sink {
+    fn open(
+        opts: &ExportOptions,
+        info: &VideoInfo,
+        (ow, oh): (u32, u32),
+        audio: Option<&Path>,
+    ) -> Result<Self, String> {
+        Ok(match opts.format {
+            VideoFormat::Mp4 => {
+                let mut c = command("ffmpeg");
+                c.args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
+                    .args(["-s", &format!("{ow}x{oh}"), "-r", &format!("{}", info.fps)])
+                    .args(["-i", "-"]);
+                if let Some(audio) = audio.filter(|_| opts.keep_audio && info.has_audio) {
+                    c.arg("-i").arg(audio).args([
+                        "-map",
+                        "0:v",
+                        "-map",
+                        "1:a?",
+                        "-c:a",
+                        "aac",
+                        "-shortest",
+                    ]);
+                }
+                let pix_fmt = if opts.full_chroma {
+                    "yuv444p"
+                } else {
+                    "yuv420p"
+                };
+                // yuv420p needs even sizes: pad odd ones by one pixel.
+                c.args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+                    .args(["-c:v", "libx264", "-preset", "medium"])
+                    .args(["-crf", &opts.crf.min(51).to_string()])
+                    .args(["-pix_fmt", pix_fmt])
+                    .args(["-movflags", "+faststart"])
+                    .arg(&opts.path);
+                let mut child = c
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .map_err(|e| {
+                        crate::trf!("ffmpeg non trovato ({e})", "ffmpeg not found ({e})")
+                    })?;
+                let stdin = child
+                    .stdin
+                    .take()
+                    .ok_or(t("ffmpeg senza input", "ffmpeg without input"))?;
+                Sink::Ffmpeg { child, stdin }
+            }
+            VideoFormat::Gif => {
+                let file = std::fs::File::create(&opts.path).map_err(|e| e.to_string())?;
+                let mut enc =
+                    gif::Encoder::new(std::io::BufWriter::new(file), ow as u16, oh as u16, &[])
+                        .map_err(|e| e.to_string())?;
+                enc.set_repeat(gif::Repeat::Infinite)
+                    .map_err(|e| e.to_string())?;
+                let step = (info.fps / opts.gif_fps.max(1.0)).max(1.0);
+                Sink::Gif {
+                    enc,
+                    step,
+                    next: 0.0,
+                    delay: ((100.0 * step / info.fps).round() as u16).max(2),
+                }
+            }
+            VideoFormat::PngSequence => Sink::Png {
+                dir: opts
+                    .path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default(),
+                stem: opts
+                    .path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "frame".into()),
+            },
+        })
+    }
+
+    /// Whether `frame` is written at all (GIF drops frames to reach its frame rate).
+    fn wants(&mut self, frame: u32) -> bool {
+        match self {
+            Sink::Gif { step, next, .. } => {
+                if (frame as f64) + 1e-6 < *next {
+                    return false;
+                }
+                *next += *step;
+                true
+            }
+            _ => true,
+        }
+    }
+
+    fn write(&mut self, frame: u32, img: &Image) -> Result<(), String> {
+        match self {
+            Sink::Ffmpeg { stdin, .. } => stdin.write_all(img.as_rgba8()).map_err(|e| {
+                crate::trf!(
+                    "scrittura su ffmpeg non riuscita: {e}",
+                    "writing to ffmpeg failed: {e}"
+                )
+            }),
+            Sink::Gif { enc, delay, .. } => {
+                let mut f = gif_frame(img);
+                f.delay = *delay;
+                enc.write_frame(&f).map_err(|e| e.to_string())
+            }
+            Sink::Png { dir, stem } => {
+                io::save(img, dir.join(format!("{stem}_{:05}.png", frame + 1)))
+                    .map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    /// Close the output (and wait for ffmpeg).
+    fn finish(self) -> Result<(), String> {
+        if let Sink::Ffmpeg { child, stdin } = self {
+            drop(stdin);
+            let out = child.wait_with_output().map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(format!(
+                    "ffmpeg: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 
 fn run_export(
     source: &FrameSource,
@@ -354,149 +501,38 @@ fn run_export(
         FrameSource::Video(path) => {
             let stream = Stream::start(path, info, 0, size, 4)?;
             (
-                Box::new(std::iter::from_fn(move || stream.rx.recv().ok())),
+                Box::new(std::iter::from_fn(move || {
+                    stream.rx.recv().ok().map(|(i, img)| (i, Arc::new(img)))
+                })),
                 Some(path.as_path()),
             )
         }
         FrameSource::Still(img) => {
             let img = img.clone();
             (
-                Box::new((0..info.frames).map(move |i| (i, (*img).clone()))),
+                Box::new((0..info.frames).map(move |i| (i, img.clone()))),
                 None,
             )
         }
     };
     let scale = opts.scale.max(1);
     let (ow, oh) = (size.0 * scale, size.1 * scale);
-    let mut sink: Sink = match opts.format {
-        VideoFormat::Mp4 => {
-            let mut c = command("ffmpeg");
-            c.args(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"])
-                .args(["-s", &format!("{ow}x{oh}"), "-r", &format!("{}", info.fps)])
-                .args(["-i", "-"]);
-            if let Some(audio) = audio.filter(|_| opts.keep_audio && info.has_audio) {
-                c.arg("-i").arg(audio).args([
-                    "-map",
-                    "0:v",
-                    "-map",
-                    "1:a?",
-                    "-c:a",
-                    "aac",
-                    "-shortest",
-                ]);
-            }
-            c.args([
-                "-c:v",
-                "libx264",
-                "-preset",
-                "medium",
-                "-crf",
-                &opts.crf.min(51).to_string(),
-            ])
-            .args([
-                "-pix_fmt",
-                if opts.full_chroma {
-                    "yuv444p"
-                } else {
-                    "yuv420p"
-                },
-            ])
-            .args(["-movflags", "+faststart"])
-            .arg(&opts.path);
-            let mut child = c
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .spawn()
-                .map_err(|e| crate::trf!("ffmpeg non trovato ({e})", "ffmpeg not found ({e})"))?;
-            let mut stdin = Some(
-                child
-                    .stdin
-                    .take()
-                    .ok_or(crate::i18n::t("ffmpeg senza input", "ffmpeg without input"))?,
-            );
-            let mut child = Some(child);
-            Box::new(move |frame, img| {
-                if frame == u32::MAX {
-                    drop(stdin.take());
-                    if let Some(ch) = child.take() {
-                        let out = ch.wait_with_output().map_err(|e| e.to_string())?;
-                        if !out.status.success() {
-                            return Err(format!(
-                                "ffmpeg: {}",
-                                String::from_utf8_lossy(&out.stderr).trim()
-                            ));
-                        }
-                    }
-                    return Ok(());
-                }
-                let w = stdin
-                    .as_mut()
-                    .ok_or(crate::i18n::t("encoder chiuso", "encoder closed"))?;
-                w.write_all(img.as_rgba8()).map_err(|e| {
-                    crate::trf!(
-                        "scrittura su ffmpeg non riuscita: {e}",
-                        "writing to ffmpeg failed: {e}"
-                    )
-                })
-            })
-        }
-        VideoFormat::Gif => {
-            let file = std::fs::File::create(&opts.path).map_err(|e| e.to_string())?;
-            let mut enc =
-                gif::Encoder::new(std::io::BufWriter::new(file), ow as u16, oh as u16, &[])
-                    .map_err(|e| e.to_string())?;
-            enc.set_repeat(gif::Repeat::Infinite)
-                .map_err(|e| e.to_string())?;
-            let step = (info.fps / opts.gif_fps.max(1.0)).max(1.0);
-            let delay = ((100.0 * step / info.fps).round() as u16).max(2);
-            let mut enc = Some(enc);
-            let mut next = 0.0f64;
-            Box::new(move |frame, img| {
-                if frame == u32::MAX {
-                    drop(enc.take());
-                    return Ok(());
-                }
-                if (frame as f64) + 1e-6 < next {
-                    return Ok(());
-                }
-                next += step;
-                let mut f = gif_frame(img);
-                f.delay = delay;
-                enc.as_mut()
-                    .ok_or(crate::i18n::t("encoder chiuso", "encoder closed"))?
-                    .write_frame(&f)
-                    .map_err(|e| e.to_string())
-            })
-        }
-        VideoFormat::PngSequence => {
-            let base = opts.path.clone();
-            let stem = base
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "frame".into());
-            let dir = base.parent().map(Path::to_path_buf).unwrap_or_default();
-            Box::new(move |frame, img| {
-                if frame == u32::MAX {
-                    return Ok(());
-                }
-                io::save(img, dir.join(format!("{stem}_{:05}.png", frame + 1)))
-                    .map_err(|e| e.to_string())
-            })
-        }
-    };
+    let mut sink = Sink::open(opts, info, (ow, oh), audio)?;
     for (i, img) in frames {
         if progress.lock().unwrap().cancel {
-            sink(u32::MAX, &img).ok();
-            return Err(crate::i18n::t("esportazione annullata", "export cancelled").into());
+            sink.finish().ok();
+            return Err(t("esportazione annullata", "export cancelled").into());
         }
-        let mut out = timeline.process_frame(&img, settings, i);
-        if scale > 1 {
-            out = out.upscale_nearest(scale, ow, oh);
+        if sink.wants(i) {
+            let mut out = timeline.process_frame(&img, settings, i);
+            if scale > 1 {
+                out = out.upscale_nearest(scale, ow, oh);
+            }
+            sink.write(i, &out)?;
         }
-        sink(i, &out)?;
         progress.lock().unwrap().done = i + 1;
     }
-    sink(u32::MAX, &Image::new(1, 1, [0; 4]))
+    sink.finish()
 }
 
 /// An exact indexed GIF frame when the image has at most 256 colours (always true for

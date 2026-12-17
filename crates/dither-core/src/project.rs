@@ -76,18 +76,7 @@ impl Project {
 
     pub fn from_json(s: &str) -> Result<Project, String> {
         let p: Project = serde_json::from_str(s).map_err(|e| e.to_string())?;
-        if p.format != FORMAT {
-            return Err(format!(
-                "not a dither-forge project (format {:?})",
-                p.format
-            ));
-        }
-        if p.version > VERSION {
-            log::warn!(
-                "project version {} is newer than {VERSION}; loading anyway",
-                p.version
-            );
-        }
+        crate::preset::check_header("project", &p.format, p.version, FORMAT, VERSION)?;
         Ok(p)
     }
 }

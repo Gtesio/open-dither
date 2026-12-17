@@ -2,9 +2,11 @@
 //! [`Stage`]: before dithering (on the adjusted source, at dither resolution) or after
 //! (on the dithered result, at full resolution). Layers run in list order.
 
-use crate::adjust::box_blur;
-use crate::color::luma;
-use crate::fx::{self, Axis, BlendMode, Texture};
+mod glitch;
+mod glow;
+mod lens;
+mod texture;
+
 use crate::Image;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -12,6 +14,19 @@ use crate::Image;
 pub enum Stage {
     Before,
     After,
+}
+
+/// Effect families, one per submodule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Group {
+    Glow,
+    Lens,
+    Glitch,
+    Texture,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::Glow, Group::Lens, Group::Glitch, Group::Texture];
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -358,7 +373,7 @@ impl Effect {
     }
 
     pub fn label(&self) -> &'static str {
-        match self {
+        match *self {
             Effect::ChromaticAberration { .. } => "Chromatic aberration",
             Effect::Glow { .. } => "Glow",
             Effect::JpegGlitch { .. } => "JPEG glitch",
@@ -383,10 +398,36 @@ impl Effect {
         }
     }
 
+    pub fn group(&self) -> Group {
+        match self {
+            Effect::Glow { .. } | Effect::EpsilonGlow { .. } | Effect::NeoGlow { .. } => {
+                Group::Glow
+            }
+            Effect::Tint { .. }
+            | Effect::ChannelShift { .. }
+            | Effect::ChromaticAberration { .. }
+            | Effect::LensCurve { .. }
+            | Effect::Vignette { .. } => Group::Lens,
+            Effect::JpegGlitch { .. }
+            | Effect::PixelSort { .. }
+            | Effect::RowShift { .. }
+            | Effect::Waveform { .. }
+            | Effect::BitCrush { .. }
+            | Effect::Vhs { .. }
+            | Effect::Scanlines { .. } => Group::Glitch,
+            Effect::Paper { .. }
+            | Effect::Noise { .. }
+            | Effect::Grain { .. }
+            | Effect::Subtexture { .. }
+            | Effect::Photocopy { .. }
+            | Effect::Paint { .. } => Group::Texture,
+        }
+    }
+
     /// Where the effect is placed when added. Effects that should be dithered
     /// (sorting, noise) go before; the rest decorate the dithered result.
     pub fn default_stage(&self) -> Stage {
-        match self {
+        match *self {
             Effect::PixelSort { .. }
             | Effect::Noise { .. }
             | Effect::Photocopy { .. }
@@ -399,17 +440,17 @@ impl Effect {
         if img.width() == 0 || img.height() == 0 {
             return;
         }
-        match self.clone() {
+        match *self {
             Effect::ChromaticAberration {
                 offset_x,
                 offset_y,
                 radial,
-            } => chromatic(img, offset_x, offset_y, radial),
+            } => lens::chromatic(img, offset_x, offset_y, radial),
             Effect::Glow {
                 threshold,
                 radius,
                 intensity,
-            } => glow(img, threshold, radius, intensity),
+            } => glow::glow(img, threshold, radius, intensity),
             Effect::JpegGlitch {
                 quality,
                 corruption,
@@ -420,8 +461,8 @@ impl Effect {
                 block_scramble,
                 interlace,
             } => {
-                jpeg_glitch(img, quality, corruption, seed);
-                fx::jpeg_damage(
+                glitch::jpeg_glitch(img, quality, corruption, seed);
+                glitch::jpeg_damage(
                     img,
                     block_shift,
                     channel_swap,
@@ -436,23 +477,23 @@ impl Effect {
                 high,
                 vertical,
                 reverse,
-            } => pixel_sort(img, low, high, vertical, reverse),
+            } => glitch::pixel_sort(img, low, high, vertical, reverse),
             Effect::RowShift {
                 max_shift,
                 probability,
                 band,
                 seed,
-            } => row_shift(img, max_shift, probability, band, seed),
+            } => glitch::row_shift(img, max_shift, probability, band, seed),
             Effect::Paper {
                 strength,
                 scale,
                 seed,
-            } => paper(img, strength, scale, seed),
+            } => texture::paper(img, strength, scale, seed),
             Effect::Noise {
                 amount,
                 monochrome,
                 seed,
-            } => noise(img, amount, monochrome, seed),
+            } => texture::noise(img, amount, monochrome, seed),
             Effect::EpsilonGlow {
                 threshold,
                 radius,
@@ -460,7 +501,7 @@ impl Effect {
                 aspect,
                 angle,
                 falloff,
-            } => fx::epsilon_glow(img, threshold, radius, intensity, aspect, angle, falloff),
+            } => glow::epsilon_glow(img, threshold, radius, intensity, aspect, angle, falloff),
             Effect::NeoGlow {
                 axis,
                 length,
@@ -469,49 +510,49 @@ impl Effect {
                 gleam,
                 falloff,
                 seed,
-            } => fx::neo_glow(img, axis, length, offset, stagger, gleam, falloff, seed),
+            } => glow::neo_glow(img, axis, length, offset, stagger, gleam, falloff, seed),
             Effect::Tint {
-                color,
+                ref color,
                 blend,
                 opacity,
-            } => fx::tint(img, &color, blend, opacity),
+            } => lens::tint(img, color, blend, opacity),
             Effect::LensCurve {
                 strength,
                 zoom,
                 center_x,
                 center_y,
                 axis,
-            } => fx::lens_curve(img, strength, zoom, center_x, center_y, axis),
+            } => lens::lens_curve(img, strength, zoom, center_x, center_y, axis),
             Effect::Vignette {
                 amount,
                 size,
                 softness,
-            } => fx::vignette(img, amount, size, softness),
+            } => lens::vignette(img, amount, size, softness),
             Effect::Grain {
                 amount,
                 size,
                 monochrome,
                 seed,
-            } => fx::grain(img, amount, size, monochrome, seed),
+            } => texture::grain(img, amount, size, monochrome, seed),
             Effect::ChannelShift {
                 distance,
                 angle,
                 red,
                 green,
                 blue,
-            } => fx::channel_shift(img, distance, angle, [red, green, blue]),
+            } => lens::channel_shift(img, distance, angle, [red, green, blue]),
             Effect::Subtexture {
                 pattern,
                 scale,
                 strength,
                 angle,
-            } => fx::subtexture(img, pattern, scale, strength, angle),
+            } => texture::subtexture(img, pattern, scale, strength, angle),
             Effect::Photocopy {
                 contrast,
                 toner,
                 streaks,
                 seed,
-            } => fx::photocopy(img, contrast, toner, streaks, seed),
+            } => texture::photocopy(img, contrast, toner, streaks, seed),
             Effect::Waveform {
                 amplitude,
                 frequency,
@@ -519,18 +560,18 @@ impl Effect {
                 jitter,
                 split,
                 seed,
-            } => fx::waveform(img, amplitude, frequency, phase, jitter, split, seed),
+            } => glitch::waveform(img, amplitude, frequency, phase, jitter, split, seed),
             Effect::Scanlines {
                 spacing,
                 darkness,
                 phosphor,
                 roll,
-            } => fx::scanlines(img, spacing, darkness, phosphor, roll),
+            } => glitch::scanlines(img, spacing, darkness, phosphor, roll),
             Effect::BitCrush {
                 bits,
                 corruption,
                 seed,
-            } => fx::bit_crush(img, bits, corruption, seed),
+            } => glitch::bit_crush(img, bits, corruption, seed),
             Effect::Vhs {
                 position,
                 height,
@@ -538,13 +579,13 @@ impl Effect {
                 noise,
                 bleed,
                 seed,
-            } => fx::vhs(img, position, height, shift, noise, bleed, seed),
+            } => glitch::vhs(img, position, height, shift, noise, bleed, seed),
             Effect::Paint {
                 radius,
                 canvas,
                 strokes,
                 seed,
-            } => fx::paint(img, radius, canvas, strokes, seed),
+            } => texture::paint(img, radius, canvas, strokes, seed),
         }
     }
 }
@@ -556,285 +597,124 @@ pub fn apply_stage(layers: &[Layer], stage: Stage, img: &mut Image) {
     }
 }
 
-/// Small deterministic PRNG (xorshift32), so effects are repeatable for a given seed.
-pub(crate) struct Rng(u32);
-impl Rng {
-    pub(crate) fn new(seed: u32) -> Self {
-        Rng(seed.wrapping_mul(0x9E37_79B9) | 1)
-    }
-    pub(crate) fn next(&mut self) -> u32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        x
-    }
-    /// 0..1
-    pub(crate) fn f(&mut self) -> f32 {
-        (self.next() >> 8) as f32 / (1u32 << 24) as f32
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    SoftLight,
+    Add,
+    /// Tint colour with the image's lightness.
+    Color,
 }
 
-/// Stateless hash noise in 0..1 for integer coordinates.
-pub(crate) fn hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x8DA6_B343)
-        ^ (y as u32).wrapping_mul(0xD816_3841)
-        ^ seed.wrapping_mul(0xCB1A_B31F);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5BD1_E995);
-    h ^= h >> 15;
-    (h >> 8) as f32 / (1u32 << 24) as f32
-}
+impl BlendMode {
+    pub const ALL: [BlendMode; 7] = [
+        BlendMode::Normal,
+        BlendMode::Multiply,
+        BlendMode::Screen,
+        BlendMode::Overlay,
+        BlendMode::SoftLight,
+        BlendMode::Add,
+        BlendMode::Color,
+    ];
 
-fn chromatic(img: &mut Image, ox: f32, oy: f32, radial: bool) {
-    let src = img.clone();
-    let (w, h) = (img.width() as f32, img.height() as f32);
-    let (cx, cy) = (w / 2.0, h / 2.0);
-    let norm = (cx * cx + cy * cy).sqrt().max(1.0);
-    let sample = |x: f32, y: f32, ch: usize| {
-        let xi = (x.round() as i64).clamp(0, w as i64 - 1) as u32;
-        let yi = (y.round() as i64).clamp(0, h as i64 - 1) as u32;
-        src.get(xi, yi)[ch]
-    };
-    for y in 0..img.height() {
-        for x in 0..img.width() {
-            let (fx, fy) = (x as f32, y as f32);
-            let (dx, dy) = if radial {
-                // Push along the direction from the centre, scaled by distance.
-                let (vx, vy) = ((fx - cx) / norm, (fy - cy) / norm);
-                (vx * ox.hypot(oy), vy * ox.hypot(oy))
-            } else {
-                (ox, oy)
-            };
-            let mut p = src.get(x, y);
-            p[0] = sample(fx - dx, fy - dy, 0);
-            p[2] = sample(fx + dx, fy + dy, 2);
-            img.set(x, y, p);
+    /// Blend one colour (0..1 channels) over another.
+    pub fn blend(self, b: [f32; 3], t: [f32; 3]) -> [f32; 3] {
+        if self == BlendMode::Color {
+            let lb = 0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2];
+            let lt = 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2];
+            return t.map(|c| (c + lb - lt).clamp(0.0, 1.0));
         }
-    }
-}
-
-fn glow(img: &mut Image, threshold: f32, radius: u32, intensity: f32) {
-    let t = threshold.clamp(0.0, 0.999);
-    let mut bright = img.clone();
-    for p in bright.pixels_mut() {
-        let l = luma(p[0] as f32, p[1] as f32, p[2] as f32) / 255.0;
-        let k = ((l - t) / (1.0 - t)).max(0.0);
-        for v in &mut p[..3] {
-            *v = (*v as f32 * k) as u8;
-        }
-    }
-    let r = radius.max(1);
-    box_blur(&mut bright, r);
-    box_blur(&mut bright, r);
-    for (p, b) in img.pixels_mut().iter_mut().zip(bright.pixels()) {
-        for c in 0..3 {
-            // Screen blend.
-            let (a, g) = (
-                p[c] as f32 / 255.0,
-                (b[c] as f32 / 255.0 * intensity).min(1.0),
-            );
-            p[c] = ((1.0 - (1.0 - a) * (1.0 - g)) * 255.0).round() as u8;
-        }
-    }
-}
-
-/// Standard JPEG luminance quantisation table.
-const QTABLE: [f32; 64] = [
-    16., 11., 10., 16., 24., 40., 51., 61., 12., 12., 14., 19., 26., 58., 60., 55., 14., 13., 16.,
-    24., 40., 57., 69., 56., 14., 17., 22., 29., 51., 87., 80., 62., 18., 22., 37., 56., 68., 109.,
-    103., 77., 24., 35., 55., 64., 81., 104., 113., 92., 49., 64., 78., 87., 103., 121., 120.,
-    101., 72., 92., 95., 98., 112., 100., 103., 99.,
-];
-
-fn dct_basis() -> [[f32; 8]; 8] {
-    std::array::from_fn(|k| {
-        std::array::from_fn(|n| {
-            let c = if k == 0 {
-                (1.0f32 / 8.0).sqrt()
-            } else {
-                (2.0f32 / 8.0).sqrt()
-            };
-            c * ((std::f32::consts::PI * (2 * n + 1) as f32 * k as f32) / 16.0).cos()
+        std::array::from_fn(|i| {
+            let (b, t) = (b[i], t[i]);
+            match self {
+                BlendMode::Normal | BlendMode::Color => t,
+                BlendMode::Multiply => b * t,
+                BlendMode::Screen => 1.0 - (1.0 - b) * (1.0 - t),
+                BlendMode::Overlay => {
+                    if b < 0.5 {
+                        2.0 * b * t
+                    } else {
+                        1.0 - 2.0 * (1.0 - b) * (1.0 - t)
+                    }
+                }
+                BlendMode::SoftLight => (1.0 - 2.0 * t) * b * b + 2.0 * t * b,
+                BlendMode::Add => (b + t).min(1.0),
+            }
         })
-    })
-}
-
-// Index loops mirror the DCT formulas, which reads better than iterator chains here.
-#[allow(clippy::needless_range_loop)]
-fn jpeg_glitch(img: &mut Image, quality: f32, corruption: f32, seed: u32) {
-    let q = quality.clamp(1.0, 100.0);
-    let scale = if q < 50.0 {
-        50.0 / q
-    } else {
-        (200.0 - 2.0 * q) / 100.0
-    }
-    .max(0.01);
-    let qt: [f32; 64] = QTABLE.map(|v| (v * scale).max(1.0));
-    let basis = dct_basis();
-    let mut rng = Rng::new(seed);
-    let (w, h) = (img.width() as usize, img.height() as usize);
-    for by in (0..h).step_by(8) {
-        for bx in (0..w).step_by(8) {
-            let corrupt = rng.f() < corruption;
-            let (ck, cf) = (rng.next() as usize % 63 + 1, 4.0 + rng.f() * 20.0);
-            for ch in 0..3 {
-                // Load the block (edges clamped), centred on 0.
-                let mut blk = [[0f32; 8]; 8];
-                for (y, row) in blk.iter_mut().enumerate() {
-                    for (x, v) in row.iter_mut().enumerate() {
-                        let p = img.get((bx + x).min(w - 1) as u32, (by + y).min(h - 1) as u32);
-                        *v = p[ch] as f32 - 128.0;
-                    }
-                }
-                // Forward DCT (separable).
-                let mut tmp = [[0f32; 8]; 8];
-                for y in 0..8 {
-                    for k in 0..8 {
-                        tmp[y][k] = (0..8).map(|n| basis[k][n] * blk[y][n]).sum();
-                    }
-                }
-                let mut coef = [[0f32; 8]; 8];
-                for k in 0..8 {
-                    for x in 0..8 {
-                        coef[k][x] = (0..8).map(|n| basis[k][n] * tmp[n][x]).sum();
-                    }
-                }
-                // Quantise, then corrupt.
-                for (i, c) in coef.iter_mut().flatten().enumerate() {
-                    *c = (*c / qt[i]).round() * qt[i];
-                }
-                if corrupt {
-                    coef[ck / 8][ck % 8] *= cf * if ch == 1 { -1.0 } else { 1.0 };
-                }
-                // Inverse DCT.
-                for y in 0..8 {
-                    for n in 0..8 {
-                        tmp[y][n] = (0..8).map(|k| basis[k][y] * coef[k][n]).sum();
-                    }
-                }
-                for y in 0..8 {
-                    for x in 0..8 {
-                        let v: f32 = (0..8).map(|k| basis[k][x] * tmp[y][k]).sum();
-                        let (px, py) = (bx + x, by + y);
-                        if px < w && py < h {
-                            let mut p = img.get(px as u32, py as u32);
-                            p[ch] = (v + 128.0).round().clamp(0.0, 255.0) as u8;
-                            img.set(px as u32, py as u32, p);
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
-fn pixel_sort(img: &mut Image, low: f32, high: f32, vertical: bool, reverse: bool) {
-    let (w, h) = (img.width() as usize, img.height() as usize);
-    let (lines, len) = if vertical { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| if vertical { i * w + line } else { line * w + i };
-    let lum = |p: &[u8; 4]| luma(p[0] as f32, p[1] as f32, p[2] as f32) / 255.0;
-    let (lo, hi) = (low.min(high), low.max(high));
-    for line in 0..lines {
-        let mut i = 0;
-        while i < len {
-            let in_range = |p: &[u8; 4]| (lo..=hi).contains(&lum(p));
-            if !in_range(&img.pixels()[idx(line, i)]) {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            while i < len && in_range(&img.pixels()[idx(line, i)]) {
-                i += 1;
-            }
-            let mut run: Vec<[u8; 4]> = (start..i).map(|j| img.pixels()[idx(line, j)]).collect();
-            run.sort_by(|a, b| lum(a).total_cmp(&lum(b)));
-            if reverse {
-                run.reverse();
-            }
-            for (j, p) in (start..i).zip(run) {
-                img.pixels_mut()[idx(line, j)] = p;
-            }
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Axis {
+    #[default]
+    Horizontal,
+    Vertical,
+    Both,
 }
 
-fn row_shift(img: &mut Image, max_shift: f32, probability: f32, band: u32, seed: u32) {
-    let (w, h) = (img.width() as i64, img.height());
-    let mut rng = Rng::new(seed);
-    let band = band.max(1);
-    let src = img.clone();
-    for y0 in (0..h).step_by(band as usize) {
-        let moves = rng.f() < probability;
-        let shift = ((rng.f() * 2.0 - 1.0) * max_shift * w as f32).round() as i64;
-        if !moves || shift == 0 {
-            continue;
-        }
-        for y in y0..(y0 + band).min(h) {
-            for x in 0..w {
-                let sx = (x - shift).rem_euclid(w) as u32;
-                img.set(x as u32, y, src.get(sx, y));
-            }
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Texture {
+    #[default]
+    Lines,
+    Dots,
+    Grid,
+    Diagonal,
+    Crosshatch,
+    Noise,
 }
 
-/// Smooth value noise in 0..1.
-pub(crate) fn value_noise(x: f32, y: f32, seed: u32) -> f32 {
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
-    let (xi, yi) = (x0 as i32, y0 as i32);
-    let a = hash(xi, yi, seed);
-    let b = hash(xi + 1, yi, seed);
-    let c = hash(xi, yi + 1, seed);
-    let d = hash(xi + 1, yi + 1, seed);
-    a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy
+impl Texture {
+    pub const ALL: [Texture; 6] = [
+        Texture::Lines,
+        Texture::Dots,
+        Texture::Grid,
+        Texture::Diagonal,
+        Texture::Crosshatch,
+        Texture::Noise,
+    ];
 }
 
-fn paper(img: &mut Image, strength: f32, scale: f32, seed: u32) {
-    let s = scale.max(0.05);
-    let k = strength.clamp(0.0, 1.0);
-    for y in 0..img.height() {
-        for x in 0..img.width() {
-            let (fx, fy) = (x as f32 / s, y as f32 / s);
-            // Coarse blotches + fine grain + horizontal-ish fibres.
-            let n = 0.45 * value_noise(fx / 40.0, fy / 40.0, seed)
-                + 0.25 * value_noise(fx / 6.0, fy / 6.0, seed ^ 0x55)
-                + 0.15 * value_noise(fx / 30.0, fy / 1.5, seed ^ 0xAA)
-                + 0.15 * hash(x as i32, y as i32, seed ^ 0xF0);
-            let m = 1.0 - k * (1.0 - n);
-            let mut p = img.get(x, y);
-            for v in &mut p[..3] {
-                *v = (*v as f32 * m).round() as u8;
-            }
-            img.set(x, y, p);
-        }
-    }
+/// Pixel as 0..1 RGB.
+fn get_f(img: &Image, x: u32, y: u32) -> [f32; 3] {
+    let p = img.get(x, y);
+    [
+        p[0] as f32 / 255.0,
+        p[1] as f32 / 255.0,
+        p[2] as f32 / 255.0,
+    ]
 }
 
-fn noise(img: &mut Image, amount: f32, monochrome: bool, seed: u32) {
-    let a = amount.clamp(0.0, 1.0) * 255.0;
-    let w = img.width() as i32;
-    for (i, p) in img.pixels_mut().iter_mut().enumerate() {
-        let (x, y) = (i as i32 % w, i as i32 / w);
-        for (c, v) in p[..3].iter_mut().enumerate() {
-            let n = if monochrome {
-                hash(x, y, seed)
-            } else {
-                hash(x, y, seed.wrapping_add(c as u32 * 7919))
-            };
-            *v = (*v as f32 + (n - 0.5) * a).round().clamp(0.0, 255.0) as u8;
-        }
-    }
+/// Write 0..1 RGB, keeping alpha.
+fn put_f(img: &mut Image, x: u32, y: u32, c: [f32; 3]) {
+    let a = img.get(x, y)[3];
+    img.set(
+        x,
+        y,
+        [
+            (c[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (c[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+            (c[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+            a,
+        ],
+    );
 }
 
 #[cfg(test)]
 mod tests {
+    use super::glitch::*;
+    use super::glow::*;
+    use super::lens::*;
+    use super::texture::*;
     use super::*;
 
-    fn test_image() -> Image {
+    fn gradient() -> Image {
         let mut img = Image::new(37, 29, [0, 0, 0, 255]);
         for y in 0..29 {
             for x in 0..37 {
@@ -851,8 +731,8 @@ mod tests {
     #[test]
     fn every_effect_keeps_size_and_alpha_and_is_deterministic() {
         for e in Effect::all() {
-            let mut a = test_image();
-            let mut b = test_image();
+            let mut a = gradient();
+            let mut b = gradient();
             e.apply(&mut a);
             e.apply(&mut b);
             assert_eq!((a.width(), a.height()), (37, 29), "{}", e.label());
@@ -863,7 +743,7 @@ mod tests {
 
     #[test]
     fn jpeg_at_top_quality_is_nearly_lossless() {
-        let mut img = test_image();
+        let mut img = gradient();
         let orig = img.clone();
         jpeg_glitch(&mut img, 100.0, 0.0, 1);
         let max_diff = img
@@ -889,7 +769,7 @@ mod tests {
 
     #[test]
     fn disabled_layers_are_skipped() {
-        let mut img = test_image();
+        let mut img = gradient();
         let orig = img.clone();
         let mut layer = Layer::new(Effect::Noise {
             amount: 1.0,
@@ -899,5 +779,84 @@ mod tests {
         layer.enabled = false;
         apply_stage(&[layer], Stage::Before, &mut img);
         assert_eq!(img, orig);
+    }
+
+    fn bright_square() -> Image {
+        let mut img = Image::new(48, 32, [20, 20, 30, 255]);
+        for y in 10..22 {
+            for x in 18..30 {
+                img.set(x, y, [250, 240, 230, 255]);
+            }
+        }
+        img
+    }
+
+    fn sum(img: &Image) -> u64 {
+        img.pixels()
+            .iter()
+            .map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64)
+            .sum()
+    }
+
+    #[test]
+    fn glows_add_light_and_gloom_darkens() {
+        let base = bright_square();
+        let mut a = base.clone();
+        epsilon_glow(&mut a, 0.5, 8, 1.0, 3.0, 20.0, 0.3);
+        assert!(sum(&a) > sum(&base));
+        let mut b = base.clone();
+        neo_glow(&mut b, Axis::Both, 12, 0, 0.3, 0.8, 0.2, 1);
+        assert!(sum(&b) > sum(&base));
+        assert!(
+            b.get(40, 15)[0] > base.get(40, 15)[0],
+            "trail reaches the side"
+        );
+        let mut c = base.clone();
+        neo_glow(&mut c, Axis::Horizontal, 12, 0, 0.0, -1.0, 0.0, 1);
+        assert!(sum(&c) < sum(&base));
+    }
+
+    #[test]
+    fn blend_modes() {
+        let b = [0.5, 0.5, 0.5];
+        let t = [1.0, 0.0, 0.0];
+        assert_eq!(BlendMode::Multiply.blend(b, t), [0.5, 0.0, 0.0]);
+        assert_eq!(BlendMode::Screen.blend(b, t), [1.0, 0.5, 0.5]);
+        let mut img = bright_square();
+        tint(&mut img, "#ff0000", BlendMode::Multiply, 1.0);
+        assert!(img.pixels().iter().all(|p| p[1] == 0 && p[2] == 0));
+    }
+
+    #[test]
+    fn geometry_effects_keep_size() {
+        for f in [
+            |i: &mut Image| lens_curve(i, 0.5, 1.0, 0.5, 0.5, Axis::Both),
+            |i: &mut Image| lens_curve(i, -0.5, 1.2, 0.4, 0.6, Axis::Horizontal),
+            |i: &mut Image| channel_shift(i, 4.0, 30.0, [1.0, 0.0, -1.0]),
+            |i: &mut Image| vignette(i, 0.8, 0.3, 0.5),
+            |i: &mut Image| grain(i, 0.3, 2.0, false, 3),
+            |i: &mut Image| jpeg_damage(i, 1.0, 1.0, 1.0, 1.0, 1.0, 9),
+            |i: &mut Image| subtexture(i, Texture::Crosshatch, 6.0, 0.5, 15.0),
+            |i: &mut Image| photocopy(i, 0.6, 0.5, 0.5, 4),
+        ] {
+            let mut img = bright_square();
+            f(&mut img);
+            assert_eq!((img.width(), img.height()), (48, 32));
+        }
+    }
+
+    #[test]
+    fn vignette_darkens_corners_only() {
+        let mut img = Image::new(40, 40, [200, 200, 200, 255]);
+        vignette(&mut img, 1.0, 0.3, 0.4);
+        assert!(img.get(0, 0)[0] < 100);
+        assert_eq!(img.get(20, 20)[0], 200);
+    }
+
+    #[test]
+    fn photocopy_is_grey() {
+        let mut img = bright_square();
+        photocopy(&mut img, 0.7, 0.5, 0.5, 2);
+        assert!(img.pixels().iter().all(|p| p[0] == p[1] && p[1] == p[2]));
     }
 }

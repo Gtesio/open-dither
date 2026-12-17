@@ -60,3 +60,19 @@ macro_rules! trf {
         if $crate::i18n::is_en() { format!($en, $($arg)*) } else { format!($it, $($arg)*) }
     };
 }
+
+/// Lowercase without accents, for search.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            '–' | '—' => '-',
+            c => c,
+        })
+        .collect()
+}

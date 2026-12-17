@@ -1,6 +1,7 @@
 //! The central canvas: dotted backdrop, image with split/original/result compare,
 //! floating controls for compare mode, render status and zoom / preview quality.
 
+use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
 use crate::{App, Compare, PreviewQuality};
@@ -121,12 +122,12 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             );
             for (text, pos, align) in [
                 (
-                    crate::i18n::t("Originale", "Original"),
+                    t("Originale", "Original"),
                     img_rect.left_bottom() + Vec2::new(10.0, -10.0),
                     egui::Align2::LEFT_BOTTOM,
                 ),
                 (
-                    crate::i18n::t("Risultato", "Result"),
+                    t("Risultato", "Result"),
                     img_rect.right_bottom() + Vec2::new(-10.0, -10.0),
                     egui::Align2::RIGHT_BOTTOM,
                 ),
@@ -185,16 +186,13 @@ fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context
     );
     child.add_space(8.0);
     child.label(
-        RichText::new(crate::i18n::t(
-            "Trascina qui un'immagine",
-            "Drop an image here",
-        ))
-        .family(theme::display())
-        .size(20.0)
-        .color(theme::TEXT),
+        RichText::new(t("Trascina qui un'immagine", "Drop an image here"))
+            .family(theme::display())
+            .size(20.0)
+            .color(theme::TEXT),
     );
     child.label(
-        RichText::new(crate::i18n::t(
+        RichText::new(t(
             "PNG o JPG. L'anteprima si aggiorna dal vivo mentre regoli.",
             "PNG or JPG. The preview updates live as you adjust.",
         ))
@@ -204,29 +202,26 @@ fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context
     if widgets::primary(
         &mut child,
         app.accent,
-        crate::i18n::t("Apri un'immagine…", "Open an image…"),
+        t("Apri un'immagine…", "Open an image…"),
     )
     .clicked()
     {
         app.open_image(ctx);
     }
     child.add_space(6.0);
-    if widgets::secondary(
-        &mut child,
-        crate::i18n::t("Nuova tela vuota", "New blank canvas"),
-    )
-    .on_hover_text(crate::i18n::t(
-        "Tela nera 1920×1080, per lavorare con lo strumento Luce",
-        "Black 1920×1080 canvas, for working with the Light tool",
-    ))
-    .clicked()
+    if widgets::secondary(&mut child, t("Nuova tela vuota", "New blank canvas"))
+        .on_hover_text(t(
+            "Tela nera 1920×1080, per lavorare con lo strumento Luce",
+            "Black 1920×1080 canvas, for working with the Light tool",
+        ))
+        .clicked()
     {
         app.new_canvas(ctx, 1920, 1080, dither_core::Rgb(0, 0, 0));
         app.set_tool(crate::Tool::Light);
     }
     child.add_space(6.0);
     child.label(
-        RichText::new(crate::i18n::t("oppure Ctrl+O", "or Ctrl+O"))
+        RichText::new(t("oppure Ctrl+O", "or Ctrl+O"))
             .small()
             .color(theme::TEXT_FAINT),
     );
@@ -242,9 +237,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                 ui,
                 &mut app.compare,
                 &[
-                    (Compare::Split, crate::i18n::t("Diviso", "Split")),
-                    (Compare::Original, crate::i18n::t("Originale", "Original")),
-                    (Compare::Result, crate::i18n::t("Risultato", "Result")),
+                    (Compare::Split, t("Diviso", "Split")),
+                    (Compare::Original, t("Originale", "Original")),
+                    (Compare::Result, t("Risultato", "Result")),
                 ],
             );
         });
@@ -259,10 +254,10 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::floating().show(ui, |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        if app.busy {
+                        if app.busy() {
                             ui.add(egui::Spinner::new().size(10.0).color(app.accent.base));
                             ui.label(
-                                RichText::new(crate::i18n::t("Elaborazione…", "Processing…"))
+                                RichText::new(t("Elaborazione…", "Processing…"))
                                     .size(12.0)
                                     .color(theme::TEXT_2),
                             );
@@ -270,12 +265,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                             ui.painter().circle_filled(r.center(), 4.0, theme::OK);
                             ui.label(
-                                RichText::new(crate::i18n::t(
-                                    "Anteprima aggiornata ·",
-                                    "Preview updated ·",
-                                ))
-                                .size(12.0)
-                                .color(theme::TEXT_2),
+                                RichText::new(t("Anteprima aggiornata ·", "Preview updated ·"))
+                                    .size(12.0)
+                                    .color(theme::TEXT_2),
                             );
                             ui.label(
                                 RichText::new(format!("{} ms", app.last_millis))
@@ -302,7 +294,7 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     let z = app.zoom.unwrap_or(app.fit_zoom);
                     if ui
                         .add(flat("−"))
-                        .on_hover_text(crate::i18n::t("Riduci zoom", "Zoom out"))
+                        .on_hover_text(t("Riduci zoom", "Zoom out"))
                         .clicked()
                     {
                         app.zoom = Some((z / 1.25).max(0.02));
@@ -313,7 +305,7 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     );
                     if ui
                         .add(flat("+"))
-                        .on_hover_text(crate::i18n::t("Aumenta zoom", "Zoom in"))
+                        .on_hover_text(t("Aumenta zoom", "Zoom in"))
                         .clicked()
                     {
                         app.zoom = Some((z * 1.25).min(32.0));
@@ -321,11 +313,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     let fit_on = app.zoom.is_none();
                     if ui
                         .add(
-                            egui::Button::new(
-                                RichText::new(crate::i18n::t("Adatta", "Fit")).size(12.0),
-                            )
-                            .fill(if fit_on { theme::ACTIVE } else { theme::HOVER })
-                            .stroke(Stroke::NONE),
+                            egui::Button::new(RichText::new(t("Adatta", "Fit")).size(12.0))
+                                .fill(if fit_on { theme::ACTIVE } else { theme::HOVER })
+                                .stroke(Stroke::NONE),
                         )
                         .clicked()
                     {
@@ -343,7 +333,7 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     }
                     ui.separator();
                     ui.label(
-                        RichText::new(crate::i18n::t("Qualità anteprima", "Preview quality"))
+                        RichText::new(t("Qualità anteprima", "Preview quality"))
                             .size(12.0)
                             .color(theme::TEXT_MUTED),
                     );
@@ -352,9 +342,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                         ui,
                         &mut app.quality,
                         &[
-                            (PreviewQuality::Low, crate::i18n::t("Bassa", "Low")),
-                            (PreviewQuality::Medium, crate::i18n::t("Media", "Medium")),
-                            (PreviewQuality::Full, crate::i18n::t("Piena", "Full")),
+                            (PreviewQuality::Low, t("Bassa", "Low")),
+                            (PreviewQuality::Medium, t("Media", "Medium")),
+                            (PreviewQuality::Full, t("Piena", "Full")),
                         ],
                     );
                     if app.quality != before {

@@ -91,13 +91,55 @@ impl Image {
     pub fn upscale_nearest(&self, factor: u32, width: u32, height: u32) -> Image {
         let f = factor.max(1);
         let mut out = Image::new(width, height, [0, 0, 0, 255]);
-        for y in 0..height {
-            for x in 0..width {
-                let sx = (x / f).min(self.width - 1);
-                let sy = (y / f).min(self.height - 1);
-                out.set(x, y, self.get(sx, sy));
+        let mut row = Vec::with_capacity(width as usize);
+        let mut row_y = None;
+        for (y, dst) in out
+            .pixels
+            .chunks_exact_mut(width.max(1) as usize)
+            .enumerate()
+        {
+            let sy = (y as u32 / f).min(self.height - 1);
+            if row_y != Some(sy) {
+                row_y = Some(sy);
+                let src = &self.pixels[(sy * self.width) as usize..][..self.width as usize];
+                row.clear();
+                row.extend((0..width).map(|x| src[(x / f).min(self.width - 1) as usize]));
             }
+            dst.copy_from_slice(&row);
         }
         out
+    }
+
+    /// A copy grown by `dx`/`dy` at the top left, filled by repeating the edge pixels.
+    pub fn pad_top_left(&self, dx: u32, dy: u32) -> Image {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (dx, dy) = (dx as usize, dy as usize);
+        let mut pixels = Vec::with_capacity((w + dx) * (h + dy));
+        for y in 0..h + dy {
+            let src = &self.pixels[y.saturating_sub(dy) * w..][..w];
+            pixels.extend(std::iter::repeat_n(src[0], dx));
+            pixels.extend_from_slice(src);
+        }
+        Image {
+            width: (w + dx) as u32,
+            height: (h + dy) as u32,
+            pixels,
+        }
+    }
+
+    /// The `w`×`h` region starting at (`x0`, `y0`).
+    pub fn crop(&self, x0: u32, y0: u32, w: u32, h: u32) -> Image {
+        let pixels = (y0..y0 + h)
+            .flat_map(|y| {
+                let start = (y * self.width + x0) as usize;
+                &self.pixels[start..start + w as usize]
+            })
+            .copied()
+            .collect();
+        Image {
+            width: w,
+            height: h,
+            pixels,
+        }
     }
 }

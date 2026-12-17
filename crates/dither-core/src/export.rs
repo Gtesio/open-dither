@@ -14,6 +14,15 @@ pub enum SvgColors {
     Only(Rgb),
 }
 
+/// `input` processed with `settings`, as SVG with one square per dither cell.
+pub fn svg_of(input: &Image, settings: &crate::Settings, colors: SvgColors) -> String {
+    svg(
+        &crate::process_cells(input, settings),
+        crate::effective_scale(settings) as f32,
+        colors,
+    )
+}
+
 /// Vectorise a dithered image. `cells` should have one pixel per dither cell (see
 /// [`crate::process_cells`]); `cell_size` is the side of each square in SVG units.
 /// Horizontal runs of the same colour are merged, so the output stays compact.

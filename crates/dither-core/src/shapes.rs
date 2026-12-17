@@ -4,7 +4,9 @@
 //! square or hexagonal grid, and drawn smooth or crisp. Custom shapes come from images.
 //! A whole setup can be shared as a short "theme code".
 
-use crate::color::{luma, Matcher};
+use crate::color::{luma, pixel_luma, Matcher};
+use crate::dither::ordered::BAYER4;
+use crate::noise::hash;
 use crate::{ColorMetric, Image, Palette, Rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -151,7 +153,7 @@ impl CustomShape {
             if has_alpha {
                 p[3] as f32 / 255.0
             } else {
-                1.0 - luma(p[0] as f32, p[1] as f32, p[2] as f32) / 255.0
+                1.0 - pixel_luma(&p) / 255.0
             }
         };
         // Bounding box of the ink, then fit it in a square.
@@ -432,26 +434,9 @@ impl ShapeSettings {
     }
 }
 
-fn hash(x: u32, y: u32, seed: u32) -> f32 {
-    let mut h =
-        x.wrapping_mul(0x8DA6_B343) ^ y.wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5BD1_E995);
-    h ^= h >> 15;
-    (h >> 8) as f32 / (1u32 << 24) as f32
-}
-
-const BAYER4: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
 pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: ColorMetric) -> Image {
     let cell = s.cell.max(3);
-    let dark = palette.darkest().unwrap_or(Rgb(0, 0, 0));
-    let light = palette
-        .colors
-        .iter()
-        .copied()
-        .max_by(|a, b| a.luma().total_cmp(&b.luma()))
-        .unwrap_or(Rgb(255, 255, 255));
+    let (dark, light) = palette.ink_and_paper();
     let (fg, mut bg) = if s.invert {
         (dark, light)
     } else {
@@ -529,7 +514,7 @@ pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: Color
                     Feather::Ordered => {
                         (BAYER4[((cy % 4) * 4 + cx % 4) as usize] as f32 + 0.5) / 16.0
                     }
-                    Feather::Random => hash(cx, cy, s.seed),
+                    Feather::Random => hash(cx as i32, cy as i32, s.seed),
                 };
                 let span = 1.0 / bands.len() as f32;
                 want += (t - 0.5) * s.feather.clamp(0.0, 1.0) * span * 2.0;
@@ -565,7 +550,8 @@ pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: Color
             };
             let mut rot = s.rotation;
             if s.rotation_jitter != 0.0 {
-                rot += (hash(cx, cy, s.seed ^ 0xA5A5) * 2.0 - 1.0) * s.rotation_jitter;
+                rot +=
+                    (hash(cx as i32, cy as i32, s.seed ^ 0xA5A5) * 2.0 - 1.0) * s.rotation_jitter;
             }
             let rot = rot.to_radians();
             let (cr, sn) = (rot.cos(), rot.sin());

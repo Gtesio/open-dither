@@ -135,9 +135,25 @@ impl Palette {
             .min_by(|a, b| a.luma().total_cmp(&b.luma()))
     }
 
+    /// The lightest colour (highest luma).
+    pub fn lightest(&self) -> Option<Rgb> {
+        self.colors
+            .iter()
+            .copied()
+            .max_by(|a, b| a.luma().total_cmp(&b.luma()))
+    }
+
+    /// Darkest and lightest colours ("ink" and "paper"), black and white if empty.
+    pub fn ink_and_paper(&self) -> (Rgb, Rgb) {
+        (
+            self.darkest().unwrap_or(Rgb(0, 0, 0)),
+            self.lightest().unwrap_or(Rgb(255, 255, 255)),
+        )
+    }
+
     /// Build a palette of up to `n` colours that represents `img`, using median cut.
     /// Colours are sorted from dark to light and carry their pixel share in `shares`.
-    /// Fully transparent pixels are ignored.
+    /// Fully transparent pixels are ignored; an image with none left gives black and white.
     pub fn extract(img: &Image, n: usize) -> Palette {
         let n = n.clamp(1, 256);
         // Sample at most ~200k pixels so this stays fast on large images.
@@ -149,6 +165,9 @@ impl Palette {
             .filter(|p| p[3] > 0)
             .map(|p| [p[0], p[1], p[2]])
             .collect();
+        if pixels.is_empty() {
+            return Palette::black_white();
+        }
         let total = pixels.len().max(1) as f32;
         let mut boxes: Vec<Vec<[u8; 3]>> = vec![pixels];
         while boxes.len() < n {
@@ -396,6 +415,12 @@ mod tests {
         let bare = Palette::from_json(r##"["#000000", [255, 255, 255]]"##).unwrap();
         assert_eq!(bare.colors, Palette::black_white().colors);
         assert!(Palette::from_json(r#"{"colors": []}"#).is_err());
+    }
+
+    #[test]
+    fn extract_from_transparent_image_is_not_empty() {
+        let p = Palette::extract(&Image::new(4, 4, [0, 0, 0, 0]), 8);
+        assert!(!p.colors.is_empty());
     }
 
     #[test]

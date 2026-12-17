@@ -3,6 +3,7 @@
 //! canvas; a click applies it.
 
 use crate::catalog::{self, Entry, Fam};
+use crate::i18n::t;
 use crate::{theme, widgets, App};
 use dither_core::{Algorithm, Image, Settings};
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
@@ -75,24 +76,12 @@ fn current_entry<'a>(entries: &'a [Entry], a: &Algorithm) -> Option<&'a Entry> {
     entries.iter().find(|e| e.fam == fam && e.label == label)
 }
 
-fn fold(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ä' => 'a',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ò' | 'ó' | 'ô' | 'ö' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            '–' | '—' => '-',
-            c => c.to_ascii_lowercase(),
-        })
-        .collect()
-}
-
 /// True if every word of `query` appears in the entry's name or family.
 fn matches(e: &Entry, query: &str) -> bool {
-    let hay = fold(&format!("{} {}", e.label, e.fam.label()));
-    fold(query).split_whitespace().all(|w| hay.contains(w))
+    let hay = crate::i18n::fold(&format!("{} {}", e.label, e.fam.label()));
+    crate::i18n::fold(query)
+        .split_whitespace()
+        .all(|w| hay.contains(w))
 }
 
 /// Centre crop of `src` to 3:2, resampled to the thumbnail size (box filter).
@@ -156,7 +145,14 @@ fn thumb_settings(base: &Settings, alg: &Algorithm, factor: f32) -> Settings {
 impl Thumbs {
     /// Starts rendering the thumbnails again when the image, palette or adjustments
     /// changed. Cheap when nothing changed.
-    fn ensure(&mut self, ctx: &egui::Context, app_settings: &Settings, src: &Arc<Image>) {
+    /// `algorithm` is the one the thumbnails start from (the one before a hover preview).
+    fn ensure(
+        &mut self,
+        ctx: &egui::Context,
+        app_settings: &Settings,
+        algorithm: &Algorithm,
+        src: &Arc<Image>,
+    ) {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (Arc::as_ptr(src) as usize).hash(&mut h);
@@ -182,7 +178,10 @@ impl Thumbs {
         self.rx = Some(rx);
         let entries = catalog::entries();
         self.pending = entries.len();
-        let base = app_settings.clone();
+        let base = Settings {
+            algorithm: algorithm.clone(),
+            ..app_settings.clone()
+        };
         let src = src.clone();
         let current = self.current.clone();
         let ctx = ctx.clone();
@@ -228,17 +227,15 @@ impl Thumbs {
 
 /// Keeps the thumbnails up to date. Call once per frame.
 pub fn tick(app: &mut App, ctx: &egui::Context) {
-    if let Some(src) = app.source.as_ref().map(|s| s.preview.clone()) {
-        let settings = app
+    if let Some(src) = &app.source {
+        let algorithm = app
             .algo
             .hover_restore
             .as_ref()
-            .map(|a| Settings {
-                algorithm: a.clone(),
-                ..app.settings.clone()
-            })
-            .unwrap_or_else(|| app.settings.clone());
-        app.algo.thumbs.ensure(ctx, &settings, &src);
+            .unwrap_or(&app.settings.algorithm);
+        app.algo
+            .thumbs
+            .ensure(ctx, &app.settings, algorithm, &src.preview);
     }
     app.algo.thumbs.poll(ctx);
 }
@@ -321,7 +318,7 @@ pub fn field(app: &mut App, ui: &mut egui::Ui) {
     );
     let resp = resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(crate::i18n::t(
+        .on_hover_text(t(
             "Scegli tra tutti gli algoritmi, con anteprime sulla tua immagine",
             "Pick from every algorithm, previewed on your image",
         ));
@@ -362,7 +359,6 @@ fn apply(app: &mut App, e: &Entry) {
         .take()
         .unwrap_or_else(|| app.settings.algorithm.clone());
     app.settings.algorithm = catalog::switch(&base, &e.algorithm);
-    app.family = e.fam;
     let key = entry_key(e);
     let recent = &mut app.prefs.recent_algorithms;
     recent.retain(|k| *k != key);
@@ -423,7 +419,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(crate::i18n::t("Scegli algoritmo", "Choose algorithm"))
+                            RichText::new(t("Scegli algoritmo", "Choose algorithm"))
                                 .family(theme::display())
                                 .size(15.0)
                                 .color(theme::TEXT),
@@ -445,13 +441,11 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .add(
-                                    egui::Button::new(
-                                        RichText::new("✕").color(theme::TEXT_MUTED),
-                                    )
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
+                                    egui::Button::new(RichText::new("✕").color(theme::TEXT_MUTED))
+                                        .fill(Color32::TRANSPARENT)
+                                        .stroke(Stroke::NONE),
                                 )
-                                .on_hover_text(crate::i18n::t("Chiudi (Esc)", "Close (Esc)"))
+                                .on_hover_text(t("Chiudi (Esc)", "Close (Esc)"))
                                 .clicked()
                             {
                                 close_now = true;
@@ -460,7 +454,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     });
                     let search = ui.add(
                         egui::TextEdit::singleline(&mut app.algo.query)
-                            .hint_text(crate::i18n::t(
+                            .hint_text(t(
                                 "Cerca per nome o famiglia (es. «linee», «bayer»)",
                                 "Search by name or family (e.g. \"lines\", \"bayer\")",
                             ))
@@ -477,7 +471,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                         let mut chips: Vec<(Filter, String)> = vec![
-                            (Filter::All, crate::i18n::t("Tutti", "All").into()),
+                            (Filter::All, t("Tutti", "All").into()),
                             (
                                 Filter::Favorites,
                                 crate::trf!(
@@ -486,7 +480,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                     app.prefs.favorite_algorithms.len()
                                 ),
                             ),
-                            (Filter::Recent, crate::i18n::t("Recenti", "Recent").into()),
+                            (Filter::Recent, t("Recenti", "Recent").into()),
                         ];
                         for f in Fam::ALL {
                             let n = entries.iter().filter(|e| e.fam == f).count();
@@ -494,16 +488,23 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         }
                         for (f, label) in chips {
                             let on = app.algo.filter == f;
-                            let b = egui::Button::new(RichText::new(label).size(12.0).color(
-                                if on { accent.text } else { theme::TEXT_2 },
-                            ))
-                            .fill(if on { accent.soft } else { theme::CONTROL })
-                            .stroke(Stroke::new(
-                                1.0,
-                                if on { accent.base } else { theme::BORDER_STRONG },
-                            ))
-                            .corner_radius(13)
-                            .min_size(Vec2::new(0.0, 26.0));
+                            let b =
+                                egui::Button::new(RichText::new(label).size(12.0).color(if on {
+                                    accent.text
+                                } else {
+                                    theme::TEXT_2
+                                }))
+                                .fill(if on { accent.soft } else { theme::CONTROL })
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if on {
+                                        accent.base
+                                    } else {
+                                        theme::BORDER_STRONG
+                                    },
+                                ))
+                                .corner_radius(13)
+                                .min_size(Vec2::new(0.0, 26.0));
                             if ui.add(b).clicked() {
                                 app.algo.filter = f;
                             }
@@ -543,15 +544,15 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 ui.add_space(12.0);
                                 ui.label(
                                     RichText::new(match app.algo.filter {
-                                        Filter::Favorites if q.is_empty() => crate::i18n::t(
+                                        Filter::Favorites if q.is_empty() => t(
                                             "Nessun preferito: premi ☆ su una miniatura.",
                                             "No favourites yet: press ☆ on a thumbnail.",
                                         ),
-                                        Filter::Recent if q.is_empty() => crate::i18n::t(
+                                        Filter::Recent if q.is_empty() => t(
                                             "Gli algoritmi che scegli compaiono qui.",
                                             "Algorithms you pick show up here.",
                                         ),
-                                        _ => crate::i18n::t("Nessun risultato.", "No results."),
+                                        _ => t("Nessun risultato.", "No results."),
                                     })
                                     .color(theme::TEXT_MUTED),
                                 );
@@ -605,9 +606,11 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                             }
                         });
                     ui.label(
-                        RichText::new(crate::i18n::t(
-                            "Passa sopra una miniatura per vederla sulla tela · clic o Invio per applicare · ☆ per i preferiti",
-                            "Hover a thumbnail to see it on the canvas · click or Enter to apply · ☆ for favourites",
+                        RichText::new(t(
+                            "Passa sopra una miniatura per vederla sulla tela · clic o \
+                                    Invio per applicare · ☆ per i preferiti",
+                            "Hover a thumbnail to see it on the canvas · click or Enter \
+                                    to apply · ☆ for favourites",
                         ))
                         .size(11.0)
                         .color(theme::TEXT_MUTED),
@@ -751,9 +754,9 @@ fn card(
     }
     if sr
         .on_hover_text(if fav {
-            crate::i18n::t("Togli dai preferiti", "Remove from favourites")
+            t("Togli dai preferiti", "Remove from favourites")
         } else {
-            crate::i18n::t("Aggiungi ai preferiti", "Add to favourites")
+            t("Aggiungi ai preferiti", "Add to favourites")
         })
         .clicked()
     {

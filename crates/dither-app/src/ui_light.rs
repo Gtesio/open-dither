@@ -1,71 +1,28 @@
 //! Inspector for the Light tool: generated light layers (lens flares, sky, aurora,
 //! particles, pictures) composited before or after the dither.
 
+use crate::i18n::t;
 use crate::theme::{self, Accent};
-use crate::widgets::{self, slider_f32, slider_u32};
-use dither_core::fx::BlendMode;
+use crate::widgets::fmt::{num, pct};
+use crate::widgets::{self, row, seed, slider_f32, slider_u32};
+use dither_core::effects::BlendMode;
 use dither_core::light::{Generator, LightLayer, LightSettings, ParticleShape};
 use dither_core::{Mode, Rgb, Stage};
 use eframe::egui::{self, RichText, Ui};
 
-fn pct(v: f32) -> String {
-    format!("{:.0}%", v * 100.0)
-}
-fn num(v: f32) -> String {
-    format!("{v:.2}")
-}
-
 pub fn generator_label(g: &Generator) -> &'static str {
     match g {
         Generator::LensFlare { .. } => "Lens flare",
-        Generator::Sky { .. } => crate::i18n::t("Cielo", "Sky"),
+        Generator::Sky { .. } => t("Cielo", "Sky"),
         Generator::Aurora { .. } => "Aurora",
-        Generator::Particles { .. } => crate::i18n::t("Particelle", "Particles"),
-        Generator::Picture { .. } => crate::i18n::t("Immagine", "Image"),
+        Generator::Particles { .. } => t("Particelle", "Particles"),
+        Generator::Picture { .. } => t("Immagine", "Image"),
     }
-}
-
-fn blend_label(m: BlendMode) -> &'static str {
-    match m {
-        BlendMode::Normal => crate::i18n::t("Normale", "Normal"),
-        BlendMode::Multiply => crate::i18n::t("Moltiplica", "Multiply"),
-        BlendMode::Screen => crate::i18n::t("Scherma", "Screen"),
-        BlendMode::Overlay => crate::i18n::t("Sovrapponi", "Overlay"),
-        BlendMode::SoftLight => crate::i18n::t("Luce soffusa", "Soft light"),
-        BlendMode::Add => crate::i18n::t("Aggiungi", "Add"),
-        BlendMode::Color => crate::i18n::t("Colore", "Colour"),
-    }
-}
-
-fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::TEXT_2));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
-    });
 }
 
 fn color(ui: &mut Ui, label: &str, hex: &mut String) {
     row(ui, label, |ui| {
-        let c = Rgb::from_hex(hex).unwrap_or(Rgb(255, 255, 255));
-        let mut c32 = egui::Color32::from_rgb(c.0, c.1, c.2);
-        if egui::color_picker::color_edit_button_srgba(
-            ui,
-            &mut c32,
-            egui::color_picker::Alpha::Opaque,
-        )
-        .changed()
-        {
-            *hex = Rgb(c32.r(), c32.g(), c32.b()).to_hex();
-        }
-    });
-}
-
-fn seed(ui: &mut Ui, seed: &mut u32) {
-    row(ui, crate::i18n::t("Seme casuale", "Random seed"), |ui| {
-        if ui.small_button(crate::i18n::t("Nuovo", "New")).clicked() {
-            *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % 100_000;
-        }
-        ui.add(egui::DragValue::new(seed));
+        widgets::hex_color(ui, hex, Rgb(255, 255, 255))
     });
 }
 
@@ -83,11 +40,11 @@ fn looks() -> Vec<(&'static str, Vec<LightLayer>)> {
     };
     vec![
         (
-            crate::i18n::t("Sole radente", "Low sun"),
+            t("Sole radente", "Low sun"),
             vec![LightLayer::new(flare.clone())],
         ),
         (
-            crate::i18n::t("Anamorfico", "Anamorphic"),
+            t("Anamorfico", "Anamorphic"),
             vec![with(&flare, &|g| {
                 if let Generator::LensFlare {
                     color,
@@ -109,7 +66,7 @@ fn looks() -> Vec<(&'static str, Vec<LightLayer>)> {
             })],
         ),
         (
-            crate::i18n::t("Tramonto", "Sunset"),
+            t("Tramonto", "Sunset"),
             vec![
                 LightLayer::new(sky.clone()),
                 with(&flare, &|g| {
@@ -122,7 +79,7 @@ fn looks() -> Vec<(&'static str, Vec<LightLayer>)> {
             ],
         ),
         (
-            crate::i18n::t("Notte boreale", "Northern night"),
+            t("Notte boreale", "Northern night"),
             vec![
                 with(&sky, &|g| {
                     if let Generator::Sky {
@@ -160,7 +117,7 @@ fn looks() -> Vec<(&'static str, Vec<LightLayer>)> {
             ],
         ),
         (
-            crate::i18n::t("Polvere", "Dust"),
+            t("Polvere", "Dust"),
             vec![with(&particles, &|g| {
                 if let Generator::Particles {
                     color, glow, count, ..
@@ -190,61 +147,31 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             ghosts,
             seed: s,
         } => {
+            slider_f32(ui, t("Posizione X", "Position X"), x, -0.2..=1.2, 0.7, pct);
+            slider_f32(ui, t("Posizione Y", "Position Y"), y, -0.2..=1.2, 0.3, pct);
+            slider_f32(ui, t("Dimensione", "Size"), size, 0.005..=0.3, 0.05, pct);
             slider_f32(
                 ui,
-                crate::i18n::t("Posizione X", "Position X"),
-                x,
-                -0.2..=1.2,
-                0.7,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Posizione Y", "Position Y"),
-                y,
-                -0.2..=1.2,
-                0.3,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Dimensione", "Size"),
-                size,
-                0.005..=0.3,
-                0.05,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Intensità", "Intensity"),
+                t("Intensità", "Intensity"),
                 intensity,
                 0.0..=3.0,
                 1.0,
                 num,
             );
-            color(ui, crate::i18n::t("Colore", "Colour"), c);
-            slider_u32(ui, crate::i18n::t("Raggi", "Rays"), rays, 0..=16, 6, |v| {
-                v.to_string()
-            });
+            color(ui, t("Colore", "Colour"), c);
+            slider_u32(ui, t("Raggi", "Rays"), rays, 0..=16, 6, |v| v.to_string());
             slider_f32(
                 ui,
-                crate::i18n::t("Striscia anamorfica", "Anamorphic streak"),
+                t("Striscia anamorfica", "Anamorphic streak"),
                 streak,
                 0.0..=4.0,
                 1.0,
                 num,
             );
-            slider_f32(
-                ui,
-                crate::i18n::t("Alone", "Halo"),
-                halo,
-                0.0..=1.0,
-                0.4,
-                pct,
-            );
+            slider_f32(ui, t("Alone", "Halo"), halo, 0.0..=1.0, 0.4, pct);
             slider_u32(
                 ui,
-                crate::i18n::t("Riflessi (ghost)", "Ghosts"),
+                t("Riflessi (ghost)", "Ghosts"),
                 ghosts,
                 0..=12,
                 5,
@@ -267,74 +194,39 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             time,
             seed: s,
         } => {
-            color(ui, crate::i18n::t("Cielo in alto", "Sky at the top"), top);
-            color(ui, crate::i18n::t("Orizzonte", "Horizon"), horizon);
-            color(ui, crate::i18n::t("Terra", "Ground"), ground);
+            color(ui, t("Cielo in alto", "Sky at the top"), top);
+            color(ui, t("Orizzonte", "Horizon"), horizon);
+            color(ui, t("Terra", "Ground"), ground);
             slider_f32(
                 ui,
-                crate::i18n::t("Altezza orizzonte", "Horizon height"),
+                t("Altezza orizzonte", "Horizon height"),
                 horizon_y,
                 0.0..=1.0,
                 0.68,
                 pct,
             );
-            color(ui, crate::i18n::t("Sole", "Sun"), sun_color);
+            color(ui, t("Sole", "Sun"), sun_color);
+            slider_f32(ui, t("Sole X", "Sun X"), sun_x, -0.2..=1.2, 0.5, pct);
+            slider_f32(ui, t("Sole Y", "Sun Y"), sun_y, -0.2..=1.2, 0.62, pct);
             slider_f32(
                 ui,
-                crate::i18n::t("Sole X", "Sun X"),
-                sun_x,
-                -0.2..=1.2,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Sole Y", "Sun Y"),
-                sun_y,
-                -0.2..=1.2,
-                0.62,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Dimensione sole", "Sun size"),
+                t("Dimensione sole", "Sun size"),
                 sun_size,
                 0.0..=0.3,
                 0.06,
                 pct,
             );
+            slider_f32(ui, t("Foschia", "Haze"), haze, 0.0..=1.0, 0.5, pct);
+            slider_f32(ui, t("Nuvole", "Clouds"), clouds, 0.0..=1.0, 0.35, pct);
             slider_f32(
                 ui,
-                crate::i18n::t("Foschia", "Haze"),
-                haze,
-                0.0..=1.0,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Nuvole", "Clouds"),
-                clouds,
-                0.0..=1.0,
-                0.35,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Scala nuvole", "Cloud scale"),
+                t("Scala nuvole", "Cloud scale"),
                 cloud_scale,
                 0.2..=4.0,
                 1.0,
                 num,
             );
-            slider_f32(
-                ui,
-                crate::i18n::t("Tempo", "Time"),
-                time,
-                0.0..=10.0,
-                0.0,
-                num,
-            );
+            slider_f32(ui, t("Tempo", "Time"), time, 0.0..=10.0, 0.0, num);
             seed(ui, s);
         }
         Generator::Aurora {
@@ -348,20 +240,13 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             time,
             seed: s,
         } => {
-            color(ui, crate::i18n::t("Colore base", "Base colour"), color_a);
-            color(ui, crate::i18n::t("Colore cime", "Tip colour"), color_b);
+            color(ui, t("Colore base", "Base colour"), color_a);
+            color(ui, t("Colore cime", "Tip colour"), color_b);
             slider_f32(ui, "Base", y, 0.0..=1.0, 0.55, pct);
+            slider_f32(ui, t("Altezza", "Height"), height, 0.05..=1.0, 0.35, pct);
             slider_f32(
                 ui,
-                crate::i18n::t("Altezza", "Height"),
-                height,
-                0.05..=1.0,
-                0.35,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Ondulazione", "Ripple"),
+                t("Ondulazione", "Ripple"),
                 amplitude,
                 0.0..=0.3,
                 0.08,
@@ -369,7 +254,7 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Frequenza", "Frequency"),
+                t("Frequenza", "Frequency"),
                 frequency,
                 0.5..=8.0,
                 2.0,
@@ -377,20 +262,13 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Intensità", "Intensity"),
+                t("Intensità", "Intensity"),
                 intensity,
                 0.0..=3.0,
                 1.0,
                 num,
             );
-            slider_f32(
-                ui,
-                crate::i18n::t("Tempo", "Time"),
-                time,
-                0.0..=10.0,
-                0.0,
-                num,
-            );
+            slider_f32(ui, t("Tempo", "Time"), time, 0.0..=10.0, 0.0, num);
             seed(ui, s);
         }
         Generator::Particles {
@@ -406,31 +284,23 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             time,
             seed: s,
         } => {
-            row(ui, crate::i18n::t("Forma", "Shape"), |ui| {
+            row(ui, t("Forma", "Shape"), |ui| {
                 widgets::segmented(
                     ui,
                     shape,
                     &[
-                        (
-                            ParticleShape::Sparkle,
-                            crate::i18n::t("Scintilla", "Sparkle"),
-                        ),
-                        (ParticleShape::Star, crate::i18n::t("Stella", "Star")),
-                        (ParticleShape::Dot, crate::i18n::t("Punto", "Dot")),
+                        (ParticleShape::Sparkle, t("Scintilla", "Sparkle")),
+                        (ParticleShape::Star, t("Stella", "Star")),
+                        (ParticleShape::Dot, t("Punto", "Dot")),
                     ],
                 );
             });
-            slider_u32(
-                ui,
-                crate::i18n::t("Quantità", "Amount"),
-                count,
-                1..=3000,
-                300,
-                |v| v.to_string(),
-            );
+            slider_u32(ui, t("Quantità", "Amount"), count, 1..=3000, 300, |v| {
+                v.to_string()
+            });
             slider_f32(
                 ui,
-                crate::i18n::t("Dimensione", "Size"),
+                t("Dimensione", "Size"),
                 size,
                 0.001..=0.05,
                 0.004,
@@ -438,53 +308,25 @@ fn params(ui: &mut Ui, g: &mut Generator) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Variazione dimensione", "Size variation"),
+                t("Variazione dimensione", "Size variation"),
                 jitter,
                 0.0..=1.0,
                 0.6,
                 pct,
             );
-            color(ui, crate::i18n::t("Colore", "Colour"), c);
+            color(ui, t("Colore", "Colour"), c);
+            slider_f32(ui, t("Bagliore", "Glow"), glow, 0.0..=1.0, 0.5, pct);
+            slider_f32(ui, t("Deriva X", "Drift X"), drift_x, -0.5..=0.5, 0.0, pct);
             slider_f32(
                 ui,
-                crate::i18n::t("Bagliore", "Glow"),
-                glow,
-                0.0..=1.0,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Deriva X", "Drift X"),
-                drift_x,
-                -0.5..=0.5,
-                0.0,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Deriva Y", "Drift Y"),
+                t("Deriva Y", "Drift Y"),
                 drift_y,
                 -0.5..=0.5,
                 -0.05,
                 pct,
             );
-            slider_f32(
-                ui,
-                crate::i18n::t("Scintillio", "Twinkle"),
-                twinkle,
-                0.0..=1.0,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Tempo", "Time"),
-                time,
-                0.0..=10.0,
-                0.0,
-                num,
-            );
+            slider_f32(ui, t("Scintillio", "Twinkle"), twinkle, 0.0..=1.0, 0.5, pct);
+            slider_f32(ui, t("Tempo", "Time"), time, 0.0..=10.0, 0.0, num);
             seed(ui, s);
         }
         Generator::Picture { path, x, y, scale } => {
@@ -495,12 +337,9 @@ fn params(ui: &mut Ui, g: &mut Generator) {
                     .unwrap_or_else(|| "nessuna".into());
                 ui.label(RichText::new(name).color(theme::TEXT_2));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(crate::i18n::t("Scegli…", "Choose…")).clicked() {
+                    if ui.button(t("Scegli…", "Choose…")).clicked() {
                         if let Some(p) = rfd::FileDialog::new()
-                            .add_filter(
-                                crate::i18n::t("Immagini", "Images"),
-                                &["png", "jpg", "jpeg"],
-                            )
+                            .add_filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
                             .pick_file()
                         {
                             *path = p.to_string_lossy().into_owned();
@@ -509,37 +348,16 @@ fn params(ui: &mut Ui, g: &mut Generator) {
                 });
             });
             ui.label(
-                RichText::new(crate::i18n::t(
+                RichText::new(t(
                     "Le PNG trasparenti mantengono la trasparenza.",
                     "Transparent PNGs keep their transparency.",
                 ))
                 .small()
                 .color(theme::TEXT_MUTED),
             );
-            slider_f32(
-                ui,
-                crate::i18n::t("Centro X", "Centre X"),
-                x,
-                -0.5..=1.5,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Centro Y", "Centre Y"),
-                y,
-                -0.5..=1.5,
-                0.5,
-                pct,
-            );
-            slider_f32(
-                ui,
-                crate::i18n::t("Larghezza", "Width"),
-                scale,
-                0.02..=2.0,
-                0.5,
-                pct,
-            );
+            slider_f32(ui, t("Centro X", "Centre X"), x, -0.5..=1.5, 0.5, pct);
+            slider_f32(ui, t("Centro Y", "Centre Y"), y, -0.5..=1.5, 0.5, pct);
+            slider_f32(ui, t("Larghezza", "Width"), scale, 0.02..=2.0, 0.5, pct);
         }
     }
 }
@@ -555,7 +373,7 @@ pub fn light_section(
     widgets::section(
         ui,
         "sec-light-looks",
-        crate::i18n::t("Look pronti", "Ready-made looks"),
+        t("Look pronti", "Ready-made looks"),
         "",
         true,
         |ui| {
@@ -568,35 +386,38 @@ pub fn light_section(
                 }
             });
             ui.add_space(4.0);
-            row(ui, crate::i18n::t("Resa", "Render"), |ui| {
+            row(ui, t("Resa", "Render"), |ui| {
                 widgets::segmented(
                     ui,
                     mode,
                     &[
-                        (Mode::Clean, crate::i18n::t("Pulita", "Clean")),
-                        (Mode::Shapes, crate::i18n::t("Forme", "Shapes")),
+                        (Mode::Clean, t("Pulita", "Clean")),
+                        (Mode::Shapes, t("Forme", "Shapes")),
                         (Mode::Ascii, "ASCII"),
                         (Mode::Dither, "Dither"),
                     ],
                 );
             });
-            row(ui, crate::i18n::t("Luce", "Light"), |ui| {
+            row(ui, t("Luce", "Light"), |ui| {
                 widgets::segmented(
                     ui,
                     &mut s.stage,
                     &[
-                        (Stage::After, crate::i18n::t("Sopra", "On top")),
-                        (Stage::Before, crate::i18n::t("Dentro", "Inside")),
+                        (Stage::After, t("Sopra", "On top")),
+                        (Stage::Before, t("Dentro", "Inside")),
                     ],
                 );
             });
             ui.label(
-            RichText::new(
-                crate::i18n::t("«Dentro» passa la luce nel dither; «Sopra» la aggiunge pulita dopo. «Pulita» non applica alcun dither.", "«Inside» sends the light through the dither; «On top» adds it clean afterwards. «Clean» applies no dither."),
-            )
-            .small()
-            .color(theme::TEXT_MUTED),
-        );
+                RichText::new(t(
+                    "«Dentro» passa la luce nel dither; «Sopra» la aggiunge \
+                        pulita dopo. «Pulita» non applica alcun dither.",
+                    "«Inside» sends the light through the dither; «On top» adds \
+                        it clean afterwards. «Clean» applies no dither.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
         },
     );
 
@@ -604,7 +425,7 @@ pub fn light_section(
     widgets::section(
         ui,
         "sec-light",
-        crate::i18n::t("Livelli di luce", "Light layers"),
+        t("Livelli di luce", "Light layers"),
         &crate::trf!("{active} attivi", "{active} on"),
         true,
         |ui| {
@@ -613,7 +434,7 @@ pub fn light_section(
             let n = s.layers.len();
             if n == 0 {
                 ui.label(
-                    RichText::new(crate::i18n::t(
+                    RichText::new(t(
                         "Nessun livello: aggiungine uno qui sotto o scegli un look.",
                         "No layers: add one below or pick a look.",
                     ))
@@ -655,46 +476,49 @@ pub fn light_section(
                                 |ui| {
                                     if ui
                                         .small_button("✕")
-                                        .on_hover_text(crate::i18n::t("Rimuovi", "Remove"))
+                                        .on_hover_text(t("Rimuovi", "Remove"))
                                         .clicked()
                                     {
                                         remove = Some(i);
                                     }
                                     if ui
                                         .add_enabled(i + 1 < n, egui::Button::new("↓").small())
-                                        .on_hover_text(crate::i18n::t("Sotto", "Below"))
+                                        .on_hover_text(t("Sotto", "Below"))
                                         .clicked()
                                     {
                                         swap = Some((i, i + 1));
                                     }
                                     if ui
                                         .add_enabled(i > 0, egui::Button::new("↑").small())
-                                        .on_hover_text(crate::i18n::t("Sopra", "On top"))
+                                        .on_hover_text(t("Sopra", "On top"))
                                         .clicked()
                                     {
                                         swap = Some((i - 1, i));
                                     }
-                                    widgets::toggle(ui, accent, &mut l.enabled).on_hover_text(
-                                        crate::i18n::t("Attiva o disattiva", "Turn on or off"),
-                                    );
+                                    widgets::toggle(ui, accent, &mut l.enabled)
+                                        .on_hover_text(t("Attiva o disattiva", "Turn on or off"));
                                 },
                             );
                         });
                         if is_sel {
                             ui.add_space(6.0);
-                            row(ui, crate::i18n::t("Fusione", "Blend"), |ui| {
+                            row(ui, t("Fusione", "Blend"), |ui| {
                                 egui::ComboBox::from_id_salt(("light-blend", i))
                                     .width(120.0)
-                                    .selected_text(blend_label(l.blend))
+                                    .selected_text(crate::catalog::blend_label(l.blend))
                                     .show_ui(ui, |ui| {
                                         for m in BlendMode::ALL {
-                                            ui.selectable_value(&mut l.blend, m, blend_label(m));
+                                            ui.selectable_value(
+                                                &mut l.blend,
+                                                m,
+                                                crate::catalog::blend_label(m),
+                                            );
                                         }
                                     });
                             });
                             slider_f32(
                                 ui,
-                                crate::i18n::t("Opacità", "Opacity"),
+                                t("Opacità", "Opacity"),
                                 &mut l.opacity,
                                 0.0..=1.0,
                                 1.0,
@@ -727,9 +551,12 @@ pub fn light_section(
                 }
             });
             ui.label(
-                RichText::new(
-                    crate::i18n::t("Ogni valore si anima dalla timeline: anima «Tempo» per far muovere aurora, nuvole e particelle.", "Every value animates from the timeline: animate «Time» to move aurora, clouds and particles."),
-                )
+                RichText::new(t(
+                    "Ogni valore si anima dalla timeline: anima «Tempo» per far \
+                            muovere aurora, nuvole e particelle.",
+                    "Every value animates from the timeline: animate «Time» to \
+                            move aurora, clouds and particles.",
+                ))
                 .small()
                 .color(theme::TEXT_MUTED),
             );
@@ -740,15 +567,11 @@ pub fn light_section(
 fn canvas_sizes() -> [(u32, u32, &'static str); 5] {
     [
         (1920, 1080, "1920×1080 · 16:9"),
-        (
-            1080,
-            1080,
-            crate::i18n::t("1080×1080 · quadrato", "1080×1080 · square"),
-        ),
+        (1080, 1080, t("1080×1080 · quadrato", "1080×1080 · square")),
         (
             1080,
             1920,
-            crate::i18n::t("1080×1920 · verticale", "1080×1920 · portrait"),
+            t("1080×1920 · verticale", "1080×1920 · portrait"),
         ),
         (1280, 720, "1280×720 · 16:9"),
         (800, 600, "800×600 · 4:3"),
@@ -762,7 +585,7 @@ pub fn canvas_picker(ui: &mut Ui) -> Option<(u32, u32, Rgb)> {
         .data_mut(|d| d.get_temp(id))
         .unwrap_or((0, "#000000".to_string()));
     let mut create = None;
-    row(ui, crate::i18n::t("Formato", "Format"), |ui| {
+    row(ui, t("Formato", "Format"), |ui| {
         egui::ComboBox::from_id_salt("canvas-size")
             .width(170.0)
             .selected_text(canvas_sizes()[size].2)
@@ -772,10 +595,10 @@ pub fn canvas_picker(ui: &mut Ui) -> Option<(u32, u32, Rgb)> {
                 }
             });
     });
-    color(ui, crate::i18n::t("Sfondo", "Background"), &mut hex);
+    color(ui, t("Sfondo", "Background"), &mut hex);
     if ui
-        .button(crate::i18n::t("Crea nuova tela", "Create new canvas"))
-        .on_hover_text(crate::i18n::t(
+        .button(t("Crea nuova tela", "Create new canvas"))
+        .on_hover_text(t(
             "Sostituisce l'immagine aperta con una tela vuota",
             "Replaces the open image with a blank canvas",
         ))

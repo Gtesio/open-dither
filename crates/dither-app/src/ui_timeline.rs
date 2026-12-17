@@ -1,7 +1,8 @@
 //! Bottom timeline in video mode: transport, clip thumbnails and keyframe tracks.
 
+use crate::i18n::t;
 use crate::theme;
-use crate::video::{fmt_time, param_label};
+use crate::video::fmt_time;
 use crate::widgets;
 use crate::App;
 use dither_core::timeline::{self, Interp, Template};
@@ -14,9 +15,9 @@ const ROW_H: f32 = 34.0;
 
 fn interp_label(i: Interp) -> &'static str {
     match i {
-        Interp::Linear => crate::i18n::t("Lineare", "Linear"),
-        Interp::Smooth => crate::i18n::t("Morbida", "Smooth"),
-        Interp::Step => crate::i18n::t("A gradini", "Stepped"),
+        Interp::Linear => t("Lineare", "Linear"),
+        Interp::Smooth => t("Morbida", "Smooth"),
+        Interp::Step => t("A gradini", "Stepped"),
     }
 }
 
@@ -51,7 +52,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 if ui
                     .add(egui::Button::new("⏮").fill(Color32::TRANSPARENT))
-                    .on_hover_text(crate::i18n::t("Vai all'inizio", "Go to start"))
+                    .on_hover_text(t("Vai all'inizio", "Go to start"))
                     .clicked()
                 {
                     v.seek_to = Some(0);
@@ -65,9 +66,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                 if ui
                     .add(play)
                     .on_hover_text(if playing {
-                        crate::i18n::t("Pausa", "Pause")
+                        t("Pausa", "Pause")
                     } else {
-                        crate::i18n::t("Riproduci", "Play")
+                        t("Riproduci", "Play")
                     })
                     .clicked()
                 {
@@ -85,7 +86,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                 });
                 if ui
                     .add(lp)
-                    .on_hover_text(crate::i18n::t("Ripeti in loop", "Loop"))
+                    .on_hover_text(t("Ripeti in loop", "Loop"))
                     .clicked()
                 {
                     v.looping = !v.looping;
@@ -110,14 +111,11 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                 if v.still.is_some() {
                     ui.separator();
                     let (mut dur, mut fps) = (v.info.duration, v.info.fps);
-                    ui.label(
-                        RichText::new(crate::i18n::t("Durata", "Duration"))
-                            .color(theme::TEXT_MUTED),
-                    )
-                    .on_hover_text(crate::i18n::t(
-                        "Lunghezza dell'animazione dell'immagine",
-                        "Length of the image animation",
-                    ));
+                    ui.label(RichText::new(t("Durata", "Duration")).color(theme::TEXT_MUTED))
+                        .on_hover_text(t(
+                            "Lunghezza dell'animazione dell'immagine",
+                            "Length of the image animation",
+                        ));
                     let a = ui.add(
                         egui::DragValue::new(&mut dur)
                             .range(0.1..=600.0)
@@ -138,9 +136,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 ui.separator();
-                ui.menu_button(crate::i18n::t("✨ Modelli", "✨ Templates"), |ui| {
+                ui.menu_button(t("✨ Modelli", "✨ Templates"), |ui| {
                     ui.label(
-                        RichText::new(crate::i18n::t(
+                        RichText::new(t(
                             "Animazioni pronte: sostituiscono solo i valori che animano",
                             "Ready-made animations: they only replace the values they animate",
                         ))
@@ -157,13 +155,12 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                     }
                 })
                 .response
-                .on_hover_text(crate::i18n::t(
+                .on_hover_text(t(
                     "Animazioni pronte (rivelazione, glitch, flare…)",
                     "Ready-made animations (reveal, glitch, flare…)",
                 ));
                 ui.label(
-                    RichText::new(crate::i18n::t("Interpolazione", "Interpolation"))
-                        .color(theme::TEXT_MUTED),
+                    RichText::new(t("Interpolazione", "Interpolation")).color(theme::TEXT_MUTED),
                 );
                 egui::ComboBox::from_id_salt("interp")
                     .selected_text(interp_label(v.timeline.interp))
@@ -175,30 +172,26 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                     });
                 ui.separator();
                 ui.label(
-                    RichText::new(crate::i18n::t("Pattern ogni", "Pattern every"))
-                        .color(theme::TEXT_MUTED),
+                    RichText::new(t("Pattern ogni", "Pattern every")).color(theme::TEXT_MUTED),
                 )
-                .on_hover_text(crate::i18n::t(
+                .on_hover_text(t(
                     "Sposta il pattern del dither nel tempo (0 = fermo)",
                     "Moves the dither pattern over time (0 = still)",
                 ));
                 ui.add(
                     egui::DragValue::new(&mut v.timeline.pattern_every)
                         .range(0..=120)
-                        .suffix(crate::i18n::t(" fot.", " fr.")),
+                        .suffix(t(" fot.", " fr.")),
                 );
-                ui.label(
-                    RichText::new(crate::i18n::t("Seed ogni", "Seed every"))
-                        .color(theme::TEXT_MUTED),
-                )
-                .on_hover_text(crate::i18n::t(
-                    "Cambia il seme degli effetti glitch nel tempo (0 = fisso)",
-                    "Changes the seed of glitch effects over time (0 = fixed)",
-                ));
+                ui.label(RichText::new(t("Seed ogni", "Seed every")).color(theme::TEXT_MUTED))
+                    .on_hover_text(t(
+                        "Cambia il seme degli effetti glitch nel tempo (0 = fisso)",
+                        "Changes the seed of glitch effects over time (0 = fixed)",
+                    ));
                 ui.add(
                     egui::DragValue::new(&mut v.timeline.reseed_every)
                         .range(0..=120)
-                        .suffix(crate::i18n::t(" fot.", " fr.")),
+                        .suffix(t(" fot.", " fr.")),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().slider_width = 90.0;
@@ -214,7 +207,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
         app.toggle_play();
     }
     if applied {
-        app.status = crate::i18n::t(
+        app.status = t(
             "Modello di animazione applicato",
             "Animation template applied",
         )
@@ -223,57 +216,57 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn template_label(t: Template) -> (&'static str, &'static str) {
-    match t {
+fn template_label(tpl: Template) -> (&'static str, &'static str) {
+    match tpl {
         Template::Reveal => (
-            crate::i18n::t("Rivelazione", "Reveal"),
-            crate::i18n::t("L'immagine emerge dal nero", "The image emerges from black"),
+            t("Rivelazione", "Reveal"),
+            t("L'immagine emerge dal nero", "The image emerges from black"),
         ),
         Template::AsciiReveal => (
-            crate::i18n::t("Rivelazione ASCII", "ASCII reveal"),
-            crate::i18n::t(
+            t("Rivelazione ASCII", "ASCII reveal"),
+            t(
                 "Passa ad ASCII e accende i caratteri dal nero",
                 "Switches to ASCII and lights the characters up from black",
             ),
         ),
         Template::FadeOut => (
-            crate::i18n::t("Dissolvenza in chiusura", "Fade out at the end"),
-            crate::i18n::t(
+            t("Dissolvenza in chiusura", "Fade out at the end"),
+            t(
                 "Sfuma al nero nell'ultimo tratto",
                 "Fades to black in the last part",
             ),
         ),
         Template::PixelFocus => (
-            crate::i18n::t("Messa a fuoco a pixel", "Pixel focus"),
-            crate::i18n::t(
+            t("Messa a fuoco a pixel", "Pixel focus"),
+            t(
                 "Pixel enormi che si risolvono nel dither a piena risoluzione",
                 "Huge pixels that resolve into the full-resolution dither",
             ),
         ),
         Template::GlitchPulse => (
-            crate::i18n::t("Impulso glitch", "Glitch pulse"),
-            crate::i18n::t(
+            t("Impulso glitch", "Glitch pulse"),
+            t(
                 "Un'esplosione di glitch JPEG a metà, con semi che cambiano",
                 "A burst of JPEG glitches in the middle, with changing seeds",
             ),
         ),
         Template::ScrollingText => (
-            crate::i18n::t("Testo che scorre", "Scrolling text"),
-            crate::i18n::t(
+            t("Testo che scorre", "Scrolling text"),
+            t(
                 "Passa ad ASCII e fa scorrere i caratteri",
                 "Switches to ASCII and scrolls the characters",
             ),
         ),
         Template::FlareSweep => (
-            crate::i18n::t("Passaggio di flare", "Flare sweep"),
-            crate::i18n::t(
+            t("Passaggio di flare", "Flare sweep"),
+            t(
                 "Un lens flare attraversa l'inquadratura",
                 "A lens flare crosses the frame",
             ),
         ),
         Template::LivingLight => (
-            crate::i18n::t("Luce viva", "Living light"),
-            crate::i18n::t(
+            t("Luce viva", "Living light"),
+            t(
                 "Anima il tempo di cielo, aurora e particelle dello strumento Luce",
                 "Animates the time of the Light tool's sky, aurora and particles",
             ),
@@ -312,68 +305,66 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                     label_row(ui, CLIP_H, |ui| {
                         ui.label(RichText::new("▶").color(theme::TEXT_FAINT));
                         ui.label(if is_still {
-                            crate::i18n::t("Immagine sorgente", "Source image")
+                            t("Immagine sorgente", "Source image")
                         } else {
-                            crate::i18n::t("Clip sorgente", "Source clip")
+                            t("Clip sorgente", "Source clip")
                         });
                     });
                     for p in &paths {
                         label_row(ui, ROW_H, |ui| {
                             ui.label(RichText::new("◆").color(accent.base));
                             ui.label(param_label(&settings, p)).on_hover_text(p);
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui
-                                    .small_button("✕")
-                                    .on_hover_text(crate::i18n::t("Rimuovi l'animazione", "Remove the animation"))
-                                    .clicked()
-                                {
-                                    remove_track = Some(p.clone());
-                                }
-                                if ui
-                                    .small_button("◆")
-                                    .on_hover_text(crate::i18n::t("Keyframe al fotogramma corrente", "Keyframe at the current frame"))
-                                    .clicked()
-                                {
-                                    add_key = Some(p.clone());
-                                }
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .small_button("✕")
+                                        .on_hover_text(t(
+                                            "Rimuovi l'animazione",
+                                            "Remove the animation",
+                                        ))
+                                        .clicked()
+                                    {
+                                        remove_track = Some(p.clone());
+                                    }
+                                    if ui
+                                        .small_button("◆")
+                                        .on_hover_text(t(
+                                            "Keyframe al fotogramma corrente",
+                                            "Keyframe at the current frame",
+                                        ))
+                                        .clicked()
+                                    {
+                                        add_key = Some(p.clone());
+                                    }
+                                },
+                            );
                         });
                     }
                     label_row(ui, ROW_H, |ui| {
-                        let mode_ok = |p: &str| match settings.mode {
-                            dither_core::Mode::Dither => !p.starts_with("/ascii") && !p.starts_with("/shapes"),
-                            dither_core::Mode::Ascii => !p.starts_with("/algorithm") && !p.starts_with("/shapes") && p != "/scale",
-                            dither_core::Mode::Shapes => !p.starts_with("/algorithm") && !p.starts_with("/ascii") && p != "/scale",
-                            dither_core::Mode::Clean => !p.starts_with("/algorithm") && !p.starts_with("/ascii") && !p.starts_with("/shapes") && p != "/scale",
-                        };
-                        let rank = |p: &str| match p.split('/').nth(1) {
-                            Some("algorithm" | "ascii" | "shapes" | "light") => 0,
-                            Some("scale") => 1,
-                            Some("adjustments") => 2,
-                            _ => 3,
-                        };
-                        let mut candidates: Vec<String> = timeline::animatable(&settings)
-                            .into_iter()
-                            .filter(|p| !paths.contains(p) && mode_ok(p))
-                            .collect();
-                        candidates.sort_by_key(|p| rank(p));
                         ui.menu_button(
-                            RichText::new(crate::i18n::t("+ Anima un parametro", "+ Animate a parameter")).color(accent.text),
+                            RichText::new(t("+ Anima un parametro", "+ Animate a parameter"))
+                                .color(accent.text),
                             |ui| {
-                                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-                                    for p in candidates {
-                                        if ui.button(param_label(&settings, &p)).clicked() {
-                                            add_key = Some(p);
-                                            ui.close();
+                                egui::ScrollArea::vertical()
+                                    .max_height(300.0)
+                                    .show(ui, |ui| {
+                                        for p in animatable_candidates(&settings, &paths) {
+                                            if ui.button(param_label(&settings, &p)).clicked() {
+                                                add_key = Some(p);
+                                                ui.close();
+                                            }
                                         }
-                                    }
-                                });
+                                    });
                             },
                         )
                         .response
-                        .on_hover_text(
-                            crate::i18n::t("Dopo il primo keyframe, cambiare il valore in un altro fotogramma aggiunge un keyframe", "After the first keyframe, changing the value on another frame adds a keyframe"),
-                        );
+                        .on_hover_text(t(
+                            "Dopo il primo keyframe, cambiare il valore in un altro \
+                                    fotogramma aggiunge un keyframe",
+                            "After the first keyframe, changing the value on another \
+                                    frame adds a keyframe",
+                        ));
                     });
                 });
                 // Track area.
@@ -433,10 +424,16 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                 let (ai, at) = (w as f32 / h.max(1) as f32, r.width() / r.height());
                                 let uv = if ai > at {
                                     let k = at / ai / 2.0;
-                                    Rect::from_min_max(Pos2::new(0.5 - k, 0.0), Pos2::new(0.5 + k, 1.0))
+                                    Rect::from_min_max(
+                                        Pos2::new(0.5 - k, 0.0),
+                                        Pos2::new(0.5 + k, 1.0),
+                                    )
                                 } else {
                                     let k = ai / at / 2.0;
-                                    Rect::from_min_max(Pos2::new(0.0, 0.5 - k), Pos2::new(1.0, 0.5 + k))
+                                    Rect::from_min_max(
+                                        Pos2::new(0.0, 0.5 - k),
+                                        Pos2::new(1.0, 0.5 + k),
+                                    )
                                 };
                                 p.image(t.id(), r, uv, Color32::WHITE);
                             }
@@ -450,19 +447,26 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                         // Keyframes.
                         let mut y = rect.top() + RULER_H + CLIP_H;
                         for path in &paths {
-                            p.hline(rect.x_range(), y, Stroke::new(1.0, Color32::from_rgb(0x1F, 0x1F, 0x26)));
+                            p.hline(
+                                rect.x_range(),
+                                y,
+                                Stroke::new(1.0, Color32::from_rgb(0x1F, 0x1F, 0x26)),
+                            );
                             let cy = y + ROW_H / 2.0;
                             if let Some(t) = v.timeline.track(path) {
                                 // Value curve, normalised to the row.
-                                let (lo, hi) = t.keys.iter().fold((f64::MAX, f64::MIN), |(a, b), k| {
-                                    (a.min(k.value), b.max(k.value))
-                                });
+                                let (lo, hi) =
+                                    t.keys.iter().fold((f64::MAX, f64::MIN), |(a, b), k| {
+                                        (a.min(k.value), b.max(k.value))
+                                    });
                                 if t.keys.len() > 1 {
                                     let span = (hi - lo).max(1e-9);
                                     let pts: Vec<Pos2> = (0..=80)
                                         .map(|i| {
                                             let f = i as f32 / 80.0 * last;
-                                            let val = t.value_at(f as f64, v.timeline.interp).unwrap_or(lo);
+                                            let val = t
+                                                .value_at(f as f64, v.timeline.interp)
+                                                .unwrap_or(lo);
                                             let ny = 1.0 - ((val - lo) / span) as f32;
                                             Pos2::new(x_of(f), y + 6.0 + ny * (ROW_H - 12.0))
                                         })
@@ -499,7 +503,8 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                         remove_key = Some((path.clone(), k.frame));
                                     }
                                     kr.on_hover_text(crate::trf!(
-                                        "Fotogramma {} · {:.3}\nClic: vai · tasto destro: elimina", "Frame {} · {:.3}\nClick: go · right-click: delete",
+                                        "Fotogramma {} · {:.3}\nClic: vai · tasto destro: elimina",
+                                        "Frame {} · {:.3}\nClick: go · right-click: delete",
                                         k.frame + 1,
                                         k.value
                                     ));
@@ -509,7 +514,11 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                         }
                         // Playhead.
                         let px = x_of(v.frame as f32);
-                        p.vline(px, rect.y_range(), Stroke::new(2.0, Color32::from_rgb(0xFC, 0xEE, 0xC8)));
+                        p.vline(
+                            px,
+                            rect.y_range(),
+                            Stroke::new(2.0, Color32::from_rgb(0xFC, 0xEE, 0xC8)),
+                        );
                         p.add(egui::Shape::convex_polygon(
                             vec![
                                 Pos2::new(px - 6.0, rect.top()),
@@ -572,4 +581,183 @@ fn label_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
         rect.y_range(),
         Stroke::new(1.0, theme::BORDER),
     );
+}
+
+/// Values that can get a first keyframe, those of the current mode first.
+fn animatable_candidates(settings: &dither_core::Settings, taken: &[String]) -> Vec<String> {
+    let mode_ok = |p: &str| match settings.mode {
+        dither_core::Mode::Dither => !p.starts_with("/ascii") && !p.starts_with("/shapes"),
+        dither_core::Mode::Ascii => {
+            !p.starts_with("/algorithm") && !p.starts_with("/shapes") && p != "/scale"
+        }
+        dither_core::Mode::Shapes => {
+            !p.starts_with("/algorithm") && !p.starts_with("/ascii") && p != "/scale"
+        }
+        dither_core::Mode::Clean => {
+            !p.starts_with("/algorithm")
+                && !p.starts_with("/ascii")
+                && !p.starts_with("/shapes")
+                && p != "/scale"
+        }
+    };
+    let rank = |p: &str| match p.split('/').nth(1) {
+        Some("algorithm" | "ascii" | "shapes" | "light") => 0,
+        Some("scale") => 1,
+        Some("adjustments") => 2,
+        _ => 3,
+    };
+    let mut candidates: Vec<String> = timeline::animatable(settings)
+        .into_iter()
+        .filter(|p| !taken.contains(p) && mode_ok(p))
+        .collect();
+    candidates.sort_by_key(|p| rank(p));
+    candidates
+}
+
+/// Short label for an animatable settings path.
+fn param_label(settings: &dither_core::Settings, path: &str) -> String {
+    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let key = parts.last().copied().unwrap_or("");
+    let name = match key {
+        "strength" => t("Intensità", "Intensity"),
+        "spread" => t("Ampiezza soglia", "Threshold spread"),
+        "cell" => t("Dimensione cella", "Cell size"),
+        "angle" => t("Angolo", "Angle"),
+        "spacing" => t("Distanza linee", "Line spacing"),
+        "amplitude" => t("Ampiezza onda", "Wave amplitude"),
+        "frequency" => t("Frequenza", "Frequency"),
+        "smoothing" => t("Semplificazione", "Simplification"),
+        "scale" => t("Scala pixel", "Pixel scale"),
+        "brightness" => t("Luminosità", "Brightness"),
+        "exposure" => t("Esposizione", "Exposure"),
+        "contrast" => t("Contrasto", "Contrast"),
+        "gamma" => "Gamma",
+        "saturation" => t("Saturazione", "Saturation"),
+        "blur" => t("Sfocatura", "Blur"),
+        "sharpen" => t("Nitidezza", "Sharpen"),
+        "rotation" => t("Rotazione", "Rotation"),
+        "offset_x" => t("Spostamento X", "Offset X"),
+        "offset_y" => t("Spostamento Y", "Offset Y"),
+        "threshold" => t("Soglia", "Threshold"),
+        "radius" => t("Raggio", "Radius"),
+        "intensity" => t("Intensità", "Intensity"),
+        "quality" => t("Qualità", "Quality"),
+        "corruption" => t("Corruzione", "Corruption"),
+        "low" => t("Minimo", "Minimum"),
+        "high" => t("Massimo", "Maximum"),
+        "max_shift" => t("Spostamento massimo", "Maximum shift"),
+        "probability" => t("Probabilità", "Probability"),
+        "band" => t("Altezza bande", "Band height"),
+        "seed" => t("Seme", "Seed"),
+        "offset" => t("Spostamento caratteri", "Character offset"),
+        "size" => t("Dimensione", "Size"),
+        "feather" => t("Sfumatura fasce", "Band feather"),
+        "tone" => t("Tono", "Tone"),
+        "highlights" => t("Luci", "Highlights"),
+        "hue" => t("Tonalità", "Hue"),
+        "denoise" => t("Riduzione rumore", "Noise reduction"),
+        "falloff" => t("Attenuazione", "Falloff"),
+        "length" => t("Lunghezza scie", "Trail length"),
+        "stagger" => t("Sfalsamento", "Stagger"),
+        "gleam" => t("Ombra ↔ luce", "Shadow ↔ light"),
+        "opacity" => t("Opacità", "Opacity"),
+        "zoom" => "Zoom",
+        "center_x" => t("Centro X", "Centre X"),
+        "center_y" => t("Centro Y", "Centre Y"),
+        "amount" => t("Quantità", "Amount"),
+        "softness" => t("Morbidezza", "Softness"),
+        "distance" => t("Distanza", "Distance"),
+        "red" => t("Rosso", "Red"),
+        "green" => t("Verde", "Green"),
+        "blue" => t("Blu", "Blue"),
+        "toner" => t("Polvere di toner", "Toner dust"),
+        "streaks" => t("Strisce", "Streaks"),
+        "block_shift" => t("Righe di blocchi spostate", "Shifted block rows"),
+        "channel_swap" => t("Canali scambiati", "Swapped channels"),
+        "scanline_offset" => t("Linee sfalsate", "Offset lines"),
+        "block_scramble" => t("Blocchi rimescolati", "Scrambled blocks"),
+        "interlace" => t("Interlacciamento rotto", "Broken interlace"),
+        "rotation_jitter" => t("Rotazione casuale", "Random rotation"),
+        "flicker" => t("Sfarfallio", "Flicker"),
+        "aspect" => t("Proporzione", "Aspect ratio"),
+        "black" => t("Punto del nero", "Black point"),
+        "phase" => t("Fase", "Phase"),
+        "wavelength" => t("Lunghezza d'onda", "Wavelength"),
+        "period" => t("Periodo", "Period"),
+        "split" => t("Separazione colori", "Colour split"),
+        "darkness" => t("Scurimento", "Darkening"),
+        "phosphor" => t("Fosfori RGB", "RGB phosphors"),
+        "roll" => t("Scorrimento", "Roll"),
+        "bits" => t("Bit per canale", "Bits per channel"),
+        "position" => t("Posizione banda", "Band position"),
+        "shift" => t("Slittamento", "Slip"),
+        "noise" => t("Rumore", "Noise"),
+        "bleed" => t("Sbavatura colore", "Colour bleed"),
+        "canvas" => t("Tela", "Canvas"),
+        "strokes" => t("Segni del pennello", "Brush marks"),
+        "white" => t("Punto del bianco", "White point"),
+        "x" => t("Posizione X", "Position X"),
+        "y" => t("Posizione Y", "Position Y"),
+        "rays" => t("Raggi", "Rays"),
+        "streak" => t("Striscia anamorfica", "Anamorphic streak"),
+        "halo" => t("Alone", "Halo"),
+        "ghosts" => t("Riflessi", "Ghosts"),
+        "horizon_y" => t("Altezza orizzonte", "Horizon height"),
+        "sun_x" => t("Sole X", "Sun X"),
+        "sun_y" => t("Sole Y", "Sun Y"),
+        "sun_size" => t("Dimensione sole", "Sun size"),
+        "haze" => t("Foschia", "Haze"),
+        "clouds" => t("Nuvole", "Clouds"),
+        "cloud_scale" => t("Scala nuvole", "Cloud scale"),
+        "time" => t("Tempo", "Time"),
+        "height" => t("Altezza", "Height"),
+        "count" => t("Quantità", "Amount"),
+        "jitter" => t("Variazione", "Variation"),
+        "glow" => t("Bagliore", "Glow"),
+        "drift_x" => t("Deriva X", "Drift X"),
+        "drift_y" => t("Deriva Y", "Drift Y"),
+        "twinkle" => t("Scintillio", "Twinkle"),
+        other => other,
+    };
+    match parts.first().copied() {
+        Some("effects") => {
+            let i: usize = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let fx = settings
+                .effects
+                .get(i)
+                .map(|l| crate::ui_effects::effect_label(&l.effect))
+                .unwrap_or(t("Effetto", "Effect"));
+            format!("{fx} · {name}")
+        }
+        Some("adjustments") => crate::trf!("Immagine · {name}", "Image · {name}"),
+        Some("light") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let g = settings
+                .light
+                .layers
+                .get(i)
+                .map(|l| crate::ui_light::generator_label(&l.generator))
+                .unwrap_or(t("Luce", "Light"));
+            format!("{g} · {name}")
+        }
+        Some("ascii") => format!("ASCII · {name}"),
+        Some("shapes") if parts.get(1) == Some(&"bands") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            crate::trf!(
+                "Forme · fascia {} · {name}",
+                "Shapes · band {} · {name}",
+                i + 1
+            )
+        }
+        Some("shapes") if parts.get(1) == Some(&"stops") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            crate::trf!(
+                "Forme · inizio fascia {}",
+                "Shapes · start of band {}",
+                i + 2
+            )
+        }
+        Some("shapes") => crate::trf!("Forme · {name}", "Shapes · {name}"),
+        _ => name.to_string(),
+    }
 }

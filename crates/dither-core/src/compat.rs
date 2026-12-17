@@ -9,17 +9,16 @@
 
 use crate::ascii::{Charset, GlyphColor};
 use crate::dither::{DotShape, Kernel, Matrix, ModulationMode, WoodcutStyle};
+use crate::effects::{Axis, BlendMode};
 use crate::effects::{Effect, Layer};
-use crate::fx::{Axis, BlendMode};
 use crate::project::StillAnimation;
 use crate::shapes::{Band, Feather, Layout, Shape, ShapeColor};
 use crate::timeline::{Interp, Timeline};
 use crate::{Algorithm, Mode, Palette, Rgb, Settings};
 use serde_json::Value;
 
-/// File-format identifiers: the third-party format names itself this way, so these
-/// literals are needed to recognise its files.
-///
+// Format identifiers as written in the files themselves (needed to recognise them).
+
 /// `type` of a preset file.
 const PRESET_TYPE: &str = "dither-boy-preset";
 /// `type` of a project's `project.json`.
@@ -710,6 +709,12 @@ pub fn import(json: &str) -> Result<Imported, String> {
             a.iter()
                 .filter(|l| l.get("enabled").and_then(Value::as_bool) != Some(false))
                 .find_map(|l| l.get("sourceUrl").and_then(Value::as_str).map(String::from))
+        })
+        // Only paths inside the archive: no absolute paths or `..`.
+        .filter(|m| {
+            std::path::Path::new(m)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
         });
     if p.pointer("/scene/layers")
         .and_then(Value::as_array)
