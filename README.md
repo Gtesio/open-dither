@@ -10,6 +10,7 @@ Developed with the assistance of [Claude](https://claude.ai), Anthropic's AI ass
 |---|---|
 | `crates/dither-core` | The engine: algorithms, palettes, adjustments. **No GUI dependency**. Works on plain RGBA8 buffers, so it can be reused from other hosts (a CLI, or Godot through `godot-rust`/gdext). Optional features: `serde` (presets/palette JSON), `io` (PNG/JPG through the `image` crate). |
 | `crates/dither-app` | The egui desktop GUI (binary `dither-forge`). UI only: it calls `dither_core::process`. |
+| `crates/dither-cli` | Command-line tool (binary `dither-forge-cli`) for scripts and agents. |
 
 ## Build and run
 
@@ -37,6 +38,27 @@ numbered PNG sequence.
 A still image can be animated too: with an image open, switch the top bar to **Video**.
 The image gets a timeline (5 s at 30 fps by default, both editable) and exports like a
 clip.
+
+## Command line
+
+`dither-forge-cli` runs the same engine without a window (it ships next to the app in
+the Windows and Linux downloads; `cargo run -p dither-cli --release -- …` from source).
+Run `dither-forge-cli help` and `dither-forge-cli help process` for every option.
+
+```sh
+dither-forge-cli process photo.png -a "bayer 8x8" --palette amber -o out.png
+dither-forge-cli process photos/ --preset look.dforge -o dithered/        # a whole folder
+dither-forge-cli process in.jpg --settings '{"mode":"Ascii"}' -f txt -o art.txt
+dither-forge-cli process --preset anim.dforge --frames all -o frames/     # animated project
+dither-forge-cli list algorithms --json      # also: palettes, effects, light, metrics, params
+dither-forge-cli defaults                    # the settings JSON that --settings / --set patch
+```
+
+Settings come from the defaults or `--preset` (a `.dforge` project, preset JSON, or a
+preset / zipped project from another app), then `--settings` JSON, the shortcut options
+and finally `--set /json/pointer=value`. Output is PNG, JPG, SVG or ASCII text; `--json`
+prints a machine-readable report. Exit code 0 = success, 1 = some file failed, 2 = bad
+usage. The CLI handles images and image animations, not video files.
 
 ## Projects and external presets
 
