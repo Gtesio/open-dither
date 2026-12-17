@@ -9,8 +9,8 @@
 
 use crate::ascii::{Charset, GlyphColor};
 use crate::dither::{DotShape, Kernel, Matrix, ModulationMode, WoodcutStyle};
+use crate::effects::{Axis, BlendMode};
 use crate::effects::{Effect, Layer};
-use crate::fx::{Axis, BlendMode};
 use crate::project::StillAnimation;
 use crate::shapes::{Band, Feather, Layout, Shape, ShapeColor};
 use crate::timeline::{Interp, Timeline};

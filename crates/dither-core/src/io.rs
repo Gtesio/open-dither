@@ -7,18 +7,14 @@ pub use image::ImageError;
 
 /// Load a PNG or JPG file as RGBA8.
 pub fn load(path: impl AsRef<Path>) -> Result<Image, ImageError> {
-    let img = image::open(path)?.to_rgba8();
+    let img = image::open(path)?.into_rgba8();
     let (w, h) = img.dimensions();
     Ok(Image::from_rgba8(w, h, img.as_raw()).expect("RgbaImage has the right length"))
 }
 
 /// Save as PNG (or any format inferred from the extension that the `image` crate supports).
 pub fn save(img: &Image, path: impl AsRef<Path>) -> Result<(), ImageError> {
-    let jpeg = path
-        .as_ref()
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
-    if jpeg {
+    if has_ext(path.as_ref(), &["jpg", "jpeg"]) {
         // JPEG has no alpha: flatten onto black.
         let rgb: Vec<u8> = img
             .as_rgba8()
@@ -47,6 +43,16 @@ pub fn save(img: &Image, path: impl AsRef<Path>) -> Result<(), ImageError> {
     )
 }
 
+/// Extensions [`load`] reads.
+pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg"];
+
+/// Whether `path` has one of `exts` (case-insensitive, without the dot).
+pub fn has_ext(path: &Path, exts: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
 /// Output format for [`batch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchFormat {
@@ -59,12 +65,7 @@ pub fn list_images(dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
     let mut v: Vec<_> = std::fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                    matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")
-                })
-        })
+        .filter(|p| p.is_file() && has_ext(p, IMAGE_EXTS))
         .collect();
     v.sort();
     Ok(v)
@@ -106,12 +107,7 @@ pub fn batch(
                 }
                 BatchFormat::Svg => {
                     let out = out_dir.join(format!("{stem}-dithered.svg"));
-                    let cells = crate::process_cells(&img, settings);
-                    let text = crate::export::svg(
-                        &cells,
-                        crate::effective_scale(settings) as f32,
-                        crate::export::SvgColors::All,
-                    );
+                    let text = crate::export::svg_of(&img, settings, crate::export::SvgColors::All);
                     std::fs::write(&out, text)
                         .map(|()| out)
                         .map_err(|e| e.to_string())

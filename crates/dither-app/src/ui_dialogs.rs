@@ -4,7 +4,7 @@ use crate::batch::{BatchJob, FileState};
 use crate::theme;
 use crate::widgets;
 use crate::{logging, App, DialogTab, ExportFormat, Tool};
-use dither_core::export::{svg, SvgColors};
+use dither_core::export::{svg_of, SvgColors};
 use dither_core::io::{self, BatchFormat};
 use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
 use std::path::PathBuf;
@@ -418,11 +418,9 @@ fn do_export(app: &mut App) {
     }
     // In video mode, PNG exports the current frame at full resolution.
     let video_frame = match &app.video {
-        Some(v) if app.view_video && v.still.is_some() => Some((
-            (**v.still.as_ref().unwrap()).clone(),
-            v.timeline.clone(),
-            v.frame,
-        )),
+        Some(v) if app.view_video && v.still.is_some() => {
+            Some((v.still.clone().unwrap(), v.timeline.clone(), v.frame))
+        }
         Some(v) if app.view_video => {
             match crate::video_io::decode_frame(
                 &v.path,
@@ -430,7 +428,7 @@ fn do_export(app: &mut App) {
                 v.frame,
                 (v.info.width, v.info.height),
             ) {
-                Ok(img) => Some((img, v.timeline.clone(), v.frame)),
+                Ok(img) => Some((std::sync::Arc::new(img), v.timeline.clone(), v.frame)),
                 Err(e) => {
                     app.status =
                         crate::trf!("Esportazione non riuscita: {e}", "Export failed: {e}");
@@ -459,12 +457,11 @@ fn do_export(app: &mut App) {
             std::fs::write(&path, art.to_text()).map_err(|e| e.to_string())
         }
         ExportFormat::Svg => {
-            let cells = dither_core::process_cells(&src.full, &app.settings);
             let colors = match (app.svg_ink_only, app.settings.palette.darkest()) {
                 (true, Some(ink)) => SvgColors::Only(ink),
                 _ => SvgColors::All,
             };
-            std::fs::write(&path, svg(&cells, app.settings.scale.max(1) as f32, colors))
+            std::fs::write(&path, svg_of(&src.full, &app.settings, colors))
                 .map_err(|e| e.to_string())
         }
     };

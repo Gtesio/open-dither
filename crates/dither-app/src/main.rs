@@ -31,8 +31,9 @@ mod worker;
 
 use batch::BatchJob;
 use dither_core::compat;
+use dither_core::io::{self, has_ext};
 use dither_core::preset::Preset;
-use dither_core::{io, Image, Palette, Settings};
+use dither_core::{Image, Palette, Settings};
 use eframe::egui;
 use library::Library;
 use prefs::Prefs;
@@ -363,15 +364,10 @@ impl App {
         let mut dialog = rfd::FileDialog::new()
             .add_filter(
                 crate::i18n::t("Immagini e video", "Images and videos"),
-                &[
-                    "png", "jpg", "jpeg", "mp4", "mov", "m4v", "mkv", "webm", "avi", "gif",
-                ],
+                &[io::IMAGE_EXTS, video_io::VIDEO_EXTS].concat(),
             )
-            .add_filter(
-                crate::i18n::t("Immagini", "Images"),
-                &["png", "jpg", "jpeg"],
-            )
-            .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif"]);
+            .add_filter(crate::i18n::t("Immagini", "Images"), io::IMAGE_EXTS)
+            .add_filter("Video", video_io::VIDEO_EXTS);
         if let Some(dir) = &self.prefs.last_open_dir {
             dialog = dialog.set_directory(dir);
         }
@@ -788,12 +784,10 @@ impl App {
             self.open_path(ctx, p.clone());
             return;
         }
-        if let Some(p) = dropped.into_iter().find(|p| {
-            video_io::is_video(p)
-                || p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                    matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")
-                })
-        }) {
+        if let Some(p) = dropped
+            .into_iter()
+            .find(|p| video_io::is_video(p) || has_ext(p, io::IMAGE_EXTS))
+        {
             self.load_image(ctx, p);
         }
     }
@@ -861,12 +855,6 @@ impl Default for VideoExportUi {
             gif_fps: 15.0,
         }
     }
-}
-
-fn has_ext(p: &std::path::Path, exts: &[&str]) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 pub fn to_texture(ctx: &egui::Context, name: &str, img: &Image) -> egui::TextureHandle {

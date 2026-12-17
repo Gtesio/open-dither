@@ -4,8 +4,9 @@
 //! shorter side), so a layer looks the same at preview and export resolution, and every
 //! number can be keyframed (animate `time` to move auroras and particles).
 
-use crate::effects::{hash, value_noise, Stage};
-use crate::fx::BlendMode;
+use crate::effects::BlendMode;
+use crate::effects::Stage;
+use crate::noise::{hash, value_noise};
 use crate::{Image, Rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -222,6 +223,13 @@ impl Default for LightSettings {
 impl LightSettings {
     pub fn is_active(&self) -> bool {
         self.layers.iter().any(|l| l.enabled && l.opacity > 0.0)
+    }
+
+    /// [`apply`](Self::apply) if the light belongs to `stage`.
+    pub fn apply_stage(&self, stage: Stage, img: &mut Image) {
+        if self.stage == stage {
+            self.apply(img);
+        }
     }
 
     /// Composite every enabled layer over `img`, in order.

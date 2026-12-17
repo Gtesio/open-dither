@@ -10,7 +10,8 @@ use std::sync::{Mutex, OnceLock};
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
 
-use crate::color::{luma, Matcher};
+use crate::color::{luma, pixel_luma, Matcher};
+use crate::noise::hash_u32;
 use crate::{ColorMetric, Image, Palette, Rgb};
 
 /// JetBrains Mono Regular (SIL Open Font License 1.1, see `assets/OFL-JetBrainsMono.txt`).
@@ -455,14 +456,6 @@ fn braille_bits(ch: char) -> Option<u8> {
 /// Bayer 2×4 thresholds for the braille dots, in the same order as [`BRAILLE_DOTS`].
 const BRAILLE_ORDER: [f32; 8] = [0.0, 4.0, 2.0, 6.0, 3.0, 7.0, 1.0, 5.0];
 
-fn hash(x: u32, y: u32, seed: u32) -> u32 {
-    let mut h =
-        x.wrapping_mul(0x8DA6_B343) ^ y.wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5BD1_E995);
-    h ^ (h >> 15)
-}
-
 /// Convert `input` to ASCII art.
 pub fn convert(
     input: &Image,
@@ -475,13 +468,7 @@ pub fn convert(
     let rows = input.height().div_ceil(cell_h).max(1);
 
     // Foreground and background: chosen colours, otherwise from the palette.
-    let dark = palette.darkest().unwrap_or(Rgb(0, 0, 0));
-    let light = palette
-        .colors
-        .iter()
-        .copied()
-        .max_by(|a, b| a.luma().total_cmp(&b.luma()))
-        .unwrap_or(Rgb(255, 255, 255));
+    let (dark, light) = palette.ink_and_paper();
     let (mut fg, mut bg) = if settings.invert {
         (dark, light)
     } else {
@@ -546,7 +533,7 @@ pub fn convert(
                         for y in y0..(y0 + (cell_h / 4).max(1)).min(input.height()) {
                             for x in x0..(x0 + (cell_w / 2).max(1)).min(input.width()) {
                                 let p = input.get(x, y);
-                                s += luma(p[0] as f32, p[1] as f32, p[2] as f32);
+                                s += pixel_luma(&p);
                                 n += 1.0;
                             }
                         }
@@ -662,8 +649,8 @@ pub fn convert(
                     continue;
                 }
                 let (x, y) = (i as u32 % cols, i as u32 / cols);
-                if hash(x, y, settings.seed) < p {
-                    *ch = pool[hash(y, x, settings.seed ^ 0x9E37) as usize % pool.len()];
+                if hash_u32(x, y, settings.seed) < p {
+                    *ch = pool[hash_u32(y, x, settings.seed ^ 0x9E37) as usize % pool.len()];
                 }
             }
         }

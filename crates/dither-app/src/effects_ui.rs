@@ -3,7 +3,7 @@
 use crate::theme::{self, Accent};
 use crate::widgets::{self, slider_f32, slider_u32};
 use dither_core::dither::DotShape;
-use dither_core::fx::{Axis, BlendMode, Texture};
+use dither_core::effects::{Axis, BlendMode, Group, Texture};
 use dither_core::{Algorithm, Effect, Layer, Stage};
 use eframe::egui::{self, RichText, Ui};
 
@@ -472,35 +472,12 @@ fn shape_picker(ui: &mut Ui, shape: &mut DotShape) -> bool {
     .inner
 }
 
-/// Groups of the "add effect" menu: (Italian, English) titles.
-const EFFECT_GROUPS: [(&str, &str); 4] = [
-    ("Luce", "Light"),
-    ("Colore e lente", "Colour and lens"),
-    ("Glitch", "Glitch"),
-    ("Grana e texture", "Grain and texture"),
-];
-
-fn effect_group(e: &Effect) -> usize {
-    match e {
-        Effect::Glow { .. } | Effect::EpsilonGlow { .. } | Effect::NeoGlow { .. } => 0,
-        Effect::Tint { .. }
-        | Effect::ChannelShift { .. }
-        | Effect::ChromaticAberration { .. }
-        | Effect::LensCurve { .. }
-        | Effect::Vignette { .. } => 1,
-        Effect::JpegGlitch { .. }
-        | Effect::PixelSort { .. }
-        | Effect::RowShift { .. }
-        | Effect::Waveform { .. }
-        | Effect::BitCrush { .. }
-        | Effect::Vhs { .. }
-        | Effect::Scanlines { .. } => 2,
-        Effect::Paper { .. }
-        | Effect::Noise { .. }
-        | Effect::Grain { .. }
-        | Effect::Subtexture { .. }
-        | Effect::Photocopy { .. }
-        | Effect::Paint { .. } => 3,
+fn group_label(g: Group) -> &'static str {
+    match g {
+        Group::Glow => crate::i18n::t("Luce", "Light"),
+        Group::Lens => crate::i18n::t("Colore e lente", "Colour and lens"),
+        Group::Glitch => "Glitch",
+        Group::Texture => crate::i18n::t("Grana e texture", "Grain and texture"),
     }
 }
 
@@ -1584,13 +1561,12 @@ pub fn effect_stack(
             egui::ScrollArea::vertical()
                 .max_height(380.0)
                 .show(ui, |ui| {
-                    for (g, title) in EFFECT_GROUPS.iter().enumerate() {
-                        let items: Vec<&Effect> =
-                            all.iter().filter(|e| effect_group(e) == g).collect();
+                    for g in Group::ALL {
+                        let items: Vec<&Effect> = all.iter().filter(|e| e.group() == g).collect();
                         if items.is_empty() {
                             continue;
                         }
-                        widgets::overline(ui, crate::i18n::t(title.0, title.1));
+                        widgets::overline(ui, group_label(g));
                         for e in items {
                             if ui
                                 .add(

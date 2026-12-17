@@ -60,13 +60,12 @@ pub fn available() -> bool {
     })
 }
 
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "webm", "avi", "gif", "mpg", "mpeg", "wmv",
+];
+
 pub fn is_video(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        matches!(
-            e.to_ascii_lowercase().as_str(),
-            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" | "gif" | "mpg" | "mpeg" | "wmv"
-        )
-    })
+    dither_core::io::has_ext(path, VIDEO_EXTS)
 }
 
 #[derive(Debug, Clone, PartialEq)]

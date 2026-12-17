@@ -109,6 +109,9 @@ fn ranks_to_thresholds(n: usize, ranks: &[usize]) -> (usize, Vec<f32>) {
     )
 }
 
+/// Bayer 4×4 ranks (0..16), row-major.
+pub(crate) const BAYER4: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
 fn bayer(order: u32) -> (usize, Vec<f32>) {
     let n = 1usize << order;
     let ranks: Vec<usize> = (0..n * n).map(|i| bayer_index(i % n, i / n, n)).collect();
@@ -306,9 +309,10 @@ mod tests {
 
     #[test]
     fn bayer4_matches_reference() {
-        let reference = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-        let got: Vec<usize> = (0..16).map(|i| bayer_index(i % 4, i / 4, 4)).collect();
-        assert_eq!(got, reference);
+        let got: Vec<u8> = (0..16)
+            .map(|i| bayer_index(i % 4, i / 4, 4) as u8)
+            .collect();
+        assert_eq!(got, BAYER4);
     }
 
     #[test]

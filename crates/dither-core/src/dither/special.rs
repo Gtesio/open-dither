@@ -1,8 +1,7 @@
 //! Error diffusion variants: Riemersma (along a Hilbert curve), Ostromoukhov (variable
-//! coefficients) and Atkinson line
-//! modulation (Atkinson diffusion with a line-shaped threshold and a horizontal bias).
+//! coefficients) and Atkinson line modulation (line-shaped threshold, horizontal bias).
 
-use crate::color::Matcher;
+use crate::color::{pixel_luma, Matcher};
 use crate::{Image, Palette};
 
 /// Position `d` along a Hilbert curve covering an `n × n` square (`n` a power of two).
@@ -175,9 +174,7 @@ pub fn ostromoukhov(input: &Image, palette: &Palette, matcher: &Matcher, strengt
         for i in 0..w {
             let x = if rtl { w - 1 - i } else { i };
             let p = input.get(x as u32, y as u32);
-            let tone = crate::color::luma(p[0] as f32, p[1] as f32, p[2] as f32)
-                .round()
-                .clamp(0.0, 255.0) as usize;
+            let tone = pixel_luma(&p).round().clamp(0.0, 255.0) as usize;
             let row = OSTROMOUKHOV[if tone > 127 { 255 - tone } else { tone }];
             let sum = (row[0] + row[1] + row[2]) as f32;
             let e = cur[x + 1];

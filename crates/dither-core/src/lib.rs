@@ -4,9 +4,8 @@
 //! plain RGBA8 buffers ([`Image`]) so the same code can be driven by the egui app,
 //! a CLI, or another host such as Godot (through a `godot-rust`/GDExtension wrapper).
 //!
-//! The processing pipeline is: [`adjust::Adjustments`] → [`dither::Algorithm`] with a
-//! [`Palette`] → output image. Everything is described by [`Settings`], which is
-//! serialisable so it can be saved as a preset.
+//! [`process`] runs the whole pipeline, described by [`Settings`] (serialisable, so it
+//! can be saved as a preset).
 
 pub mod adjust;
 pub mod ascii;
@@ -16,11 +15,11 @@ pub mod compat;
 pub mod dither;
 pub mod effects;
 pub mod export;
-pub mod fx;
 pub mod image;
 #[cfg(feature = "io")]
 pub mod io;
 pub mod light;
+mod noise;
 pub mod palette;
 pub mod palette_edit;
 #[cfg(feature = "serde")]
@@ -95,7 +94,8 @@ impl Default for Settings {
 }
 
 /// Run the full pipeline on `input` and return a new image of the same size:
-/// adjustments → "before" effects → dither / ASCII / shapes → upscale → "after" effects.
+/// adjustments → "before" light and effects → dither / ASCII / shapes → upscale →
+/// "after" light and effects.
 pub fn process(input: &Image, settings: &Settings) -> Image {
     process_offset(input, settings, (0, 0))
 }
@@ -115,9 +115,7 @@ pub(crate) fn process_offset(input: &Image, settings: &Settings, offset: (u32, u
     if scale > 1 {
         out = out.upscale_nearest(scale, input.width(), input.height());
     }
-    if settings.light.stage == Stage::After && settings.light.is_active() {
-        settings.light.apply(&mut out);
-    }
+    settings.light.apply_stage(Stage::After, &mut out);
     effects::apply_stage(&settings.effects, Stage::After, &mut out);
     log::debug!(
         "processed {}x{} with {} (scale {scale}, {} effects) in {:?}",
@@ -152,9 +150,7 @@ fn prepare(input: &Image, settings: &Settings) -> Image {
         input.clone()
     };
     settings.adjustments.apply(&mut work);
-    if settings.light.stage == Stage::Before && settings.light.is_active() {
-        settings.light.apply(&mut work);
-    }
+    settings.light.apply_stage(Stage::Before, &mut work);
     effects::apply_stage(&settings.effects, Stage::Before, &mut work);
     work
 }

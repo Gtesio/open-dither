@@ -929,7 +929,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter(
                         crate::i18n::t("Immagini", "Images"),
-                        &["png", "jpg", "jpeg"],
+                        dither_core::io::IMAGE_EXTS,
                     )
                     .pick_file()
                 {

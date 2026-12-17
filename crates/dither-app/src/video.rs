@@ -103,8 +103,7 @@ impl App {
     }
 
     pub fn open_video_dialog(&mut self, ctx: &egui::Context) {
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm", "avi", "gif"]);
+        let mut dialog = rfd::FileDialog::new().add_filter("Video", video_io::VIDEO_EXTS);
         if let Some(dir) = &self.prefs.last_open_dir {
             dialog = dialog.set_directory(dir);
         }

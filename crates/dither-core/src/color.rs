@@ -75,6 +75,12 @@ pub fn luma(r: f32, g: f32, b: f32) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+/// [`luma`] of an RGBA pixel, 0..=255.
+#[inline]
+pub fn pixel_luma(p: &[u8; 4]) -> f32 {
+    luma(p[0] as f32, p[1] as f32, p[2] as f32)
+}
+
 /// How "closest palette colour" is measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

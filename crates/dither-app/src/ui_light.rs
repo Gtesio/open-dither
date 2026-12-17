@@ -3,7 +3,7 @@
 
 use crate::theme::{self, Accent};
 use crate::widgets::{self, slider_f32, slider_u32};
-use dither_core::fx::BlendMode;
+use dither_core::effects::BlendMode;
 use dither_core::light::{Generator, LightLayer, LightSettings, ParticleShape};
 use dither_core::{Mode, Rgb, Stage};
 use eframe::egui::{self, RichText, Ui};
@@ -499,7 +499,7 @@ fn params(ui: &mut Ui, g: &mut Generator) {
                         if let Some(p) = rfd::FileDialog::new()
                             .add_filter(
                                 crate::i18n::t("Immagini", "Images"),
-                                &["png", "jpg", "jpeg"],
+                                dither_core::io::IMAGE_EXTS,
                             )
                             .pick_file()
                         {

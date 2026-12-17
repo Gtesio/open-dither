@@ -135,6 +135,22 @@ impl Palette {
             .min_by(|a, b| a.luma().total_cmp(&b.luma()))
     }
 
+    /// The lightest colour (highest luma).
+    pub fn lightest(&self) -> Option<Rgb> {
+        self.colors
+            .iter()
+            .copied()
+            .max_by(|a, b| a.luma().total_cmp(&b.luma()))
+    }
+
+    /// Darkest and lightest colours ("ink" and "paper"), black and white if empty.
+    pub fn ink_and_paper(&self) -> (Rgb, Rgb) {
+        (
+            self.darkest().unwrap_or(Rgb(0, 0, 0)),
+            self.lightest().unwrap_or(Rgb(255, 255, 255)),
+        )
+    }
+
     /// Build a palette of up to `n` colours that represents `img`, using median cut.
     /// Colours are sorted from dark to light and carry their pixel share in `shares`.
     /// Fully transparent pixels are ignored; an image with none left gives black and white.
