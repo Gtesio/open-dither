@@ -71,7 +71,8 @@ pub fn list_images(dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
 }
 
 /// Process every file in `inputs` with `settings` and write the results to `out_dir`
-/// as `<name>-dithered.<ext>`. `progress(done, total, path)` is called before each
+/// as `<name>-dithered.<ext>` (`<name>-<source ext>-dithered.<ext>` when two inputs share
+/// a name). `progress(done, total, path)` is called before each
 /// file; return `false` from it to cancel. Returns one result per processed file.
 pub fn batch(
     inputs: &[std::path::PathBuf],
@@ -93,10 +94,7 @@ pub fn batch(
             log::info!("batch cancelled after {i} of {} files", inputs.len());
             break;
         }
-        let stem = input
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "image".into());
+        let stem = output_stem(input, inputs);
         let result = load(input)
             .map_err(|e| e.to_string())
             .and_then(|img| match format {
@@ -111,7 +109,7 @@ pub fn batch(
                     let cells = crate::process_cells(&img, settings);
                     let text = crate::export::svg(
                         &cells,
-                        settings.scale.max(1) as f32,
+                        crate::effective_scale(settings) as f32,
                         crate::export::SvgColors::All,
                     );
                     std::fs::write(&out, text)
@@ -127,6 +125,22 @@ pub fn batch(
     }
     progress(results.len(), inputs.len(), Path::new(""));
     results
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "image".into())
+}
+
+/// Output name for `input`: its stem, plus its extension if another input has the same stem.
+fn output_stem(input: &Path, inputs: &[std::path::PathBuf]) -> String {
+    let name = stem(input);
+    if inputs.iter().filter(|p| stem(p) == name).count() < 2 {
+        return name;
+    }
+    let ext = input.extension().unwrap_or_default().to_string_lossy();
+    format!("{name}-{ext}")
 }
 
 #[cfg(test)]
@@ -175,5 +189,12 @@ mod tests {
         let a = load(out.join("a-dithered.png")).unwrap();
         assert_eq!((a.width(), a.height()), (8, 6));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn output_names_stay_unique() {
+        let inputs: Vec<std::path::PathBuf> = ["a.jpg", "a.png", "b.png"].map(Into::into).into();
+        let names: Vec<_> = inputs.iter().map(|p| output_stem(p, &inputs)).collect();
+        assert_eq!(names, ["a-jpg", "a-png", "b"]);
     }
 }

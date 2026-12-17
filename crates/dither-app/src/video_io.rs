@@ -284,6 +284,8 @@ pub struct Progress {
     pub done: u32,
     pub total: u32,
     pub finished: bool,
+    /// The result has been shown in the status bar.
+    pub reported: bool,
     pub cancel: bool,
     pub error: Option<String>,
 }
@@ -385,24 +387,26 @@ fn run_export(
                     "-shortest",
                 ]);
             }
-            c.args([
-                "-c:v",
-                "libx264",
-                "-preset",
-                "medium",
-                "-crf",
-                &opts.crf.min(51).to_string(),
-            ])
-            .args([
-                "-pix_fmt",
-                if opts.full_chroma {
-                    "yuv444p"
-                } else {
-                    "yuv420p"
-                },
-            ])
-            .args(["-movflags", "+faststart"])
-            .arg(&opts.path);
+            // yuv420p needs even sizes: pad odd ones by one pixel.
+            c.args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"])
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    &opts.crf.min(51).to_string(),
+                ])
+                .args([
+                    "-pix_fmt",
+                    if opts.full_chroma {
+                        "yuv444p"
+                    } else {
+                        "yuv420p"
+                    },
+                ])
+                .args(["-movflags", "+faststart"])
+                .arg(&opts.path);
             let mut child = c
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())

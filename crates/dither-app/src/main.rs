@@ -413,6 +413,16 @@ impl App {
         self.request();
     }
 
+    /// Unload the image or video.
+    pub fn close_media(&mut self) {
+        self.video = None;
+        self.view_video = false;
+        self.source = None;
+        self.tex_original = None;
+        self.tex_result = None;
+        self.zoom = None;
+    }
+
     pub fn load_image(&mut self, ctx: &egui::Context, path: PathBuf) {
         if let Some((w, h, c)) = parse_canvas(&path) {
             self.new_canvas(ctx, w, h, c);

@@ -100,4 +100,33 @@ impl Image {
         }
         out
     }
+
+    /// A copy grown by `dx`/`dy` at the top left, filled by repeating the edge pixels.
+    pub fn pad_top_left(&self, dx: u32, dy: u32) -> Image {
+        if dx == 0 && dy == 0 {
+            return self.clone();
+        }
+        let (w, h) = (self.width, self.height);
+        let mut out = Image::new(w + dx, h + dy, [0, 0, 0, 255]);
+        for y in 0..h + dy {
+            for x in 0..w + dx {
+                out.set(x, y, self.get(x.saturating_sub(dx), y.saturating_sub(dy)));
+            }
+        }
+        out
+    }
+
+    /// The `w`×`h` region starting at (`x0`, `y0`).
+    pub fn crop(&self, x0: u32, y0: u32, w: u32, h: u32) -> Image {
+        if x0 == 0 && y0 == 0 && self.width == w && self.height == h {
+            return self.clone();
+        }
+        let mut out = Image::new(w, h, [0, 0, 0, 255]);
+        for y in 0..h {
+            for x in 0..w {
+                out.set(x, y, self.get(x + x0, y + y0));
+            }
+        }
+        out
+    }
 }

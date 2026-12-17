@@ -710,6 +710,12 @@ pub fn import(json: &str) -> Result<Imported, String> {
             a.iter()
                 .filter(|l| l.get("enabled").and_then(Value::as_bool) != Some(false))
                 .find_map(|l| l.get("sourceUrl").and_then(Value::as_str).map(String::from))
+        })
+        // Only paths inside the archive: no absolute paths or `..`.
+        .filter(|m| {
+            std::path::Path::new(m)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
         });
     if p.pointer("/scene/layers")
         .and_then(Value::as_array)

@@ -52,6 +52,10 @@ impl BatchJob {
         );
         let progress = Arc::new(Mutex::new(Progress {
             total: inputs.len(),
+            files: inputs
+                .iter()
+                .map(|p| (file_name(p), FileState::Waiting))
+                .collect(),
             ..Default::default()
         }));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -68,10 +72,10 @@ impl BatchJob {
                         let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
                         g.done = done;
                         g.total = total;
-                        g.current = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
+                        g.current = file_name(path);
+                        if let Some(f) = g.files.get_mut(done) {
+                            f.1 = FileState::Running;
+                        }
                         ctx.request_repaint();
                         !c.load(Ordering::Relaxed)
                     },
@@ -84,14 +88,12 @@ impl BatchJob {
                         r.as_ref().err().map(|e| format!("{}: {e}", path.display()))
                     })
                     .collect();
-                for (i, (_, r)) in results.iter().enumerate() {
-                    g.files[i].1 = match r {
-                        Ok(_) => FileState::Done,
-                        Err(e) => FileState::Failed(e.clone()),
-                    };
-                }
-                for f in g.files.iter_mut().skip(results.len()) {
-                    f.1 = FileState::Skipped;
+                let mut states = results.iter().map(|(_, r)| match r {
+                    Ok(_) => FileState::Done,
+                    Err(e) => FileState::Failed(e.clone()),
+                });
+                for f in &mut g.files {
+                    f.1 = states.next().unwrap_or(FileState::Skipped);
                 }
                 g.finished = true;
                 ctx.request_repaint();
@@ -103,4 +105,10 @@ impl BatchJob {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }

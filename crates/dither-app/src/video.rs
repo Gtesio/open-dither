@@ -400,9 +400,11 @@ impl App {
         }
         // Export progress.
         if let Some(p) = self.video.as_ref().and_then(|v| v.export.clone()) {
-            ctx.request_repaint_after(Duration::from_millis(100));
-            let g = p.lock().unwrap();
-            if g.finished {
+            let mut g = p.lock().unwrap();
+            if !g.finished {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            } else if !g.reported {
+                g.reported = true;
                 self.status = match &g.error {
                     Some(e) => crate::trf!(
                         "Esportazione video non riuscita: {e}",

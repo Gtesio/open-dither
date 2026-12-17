@@ -97,9 +97,21 @@ impl Default for Settings {
 /// Run the full pipeline on `input` and return a new image of the same size:
 /// adjustments → "before" effects → dither / ASCII / shapes → upscale → "after" effects.
 pub fn process(input: &Image, settings: &Settings) -> Image {
+    process_offset(input, settings, (0, 0))
+}
+
+/// [`process`] with the dither / ASCII / shapes stage moved by `offset` pixels against the
+/// image (the image moves under a fixed pattern); everything else stays in place.
+pub(crate) fn process_offset(input: &Image, settings: &Settings, offset: (u32, u32)) -> Image {
     let start = std::time::Instant::now();
     let scale = effective_scale(settings);
-    let mut out = process_cells(input, settings);
+    let work = prepare(input, settings);
+    let (dx, dy) = (offset.0 / scale, offset.1 / scale);
+    let mut out = if dx == 0 && dy == 0 {
+        render(work, settings)
+    } else {
+        render(work.pad_top_left(dx, dy), settings).crop(dx, dy, work.width(), work.height())
+    };
     if scale > 1 {
         out = out.upscale_nearest(scale, input.width(), input.height());
     }
@@ -124,7 +136,7 @@ pub fn process(input: &Image, settings: &Settings) -> Image {
 }
 
 /// Pixel scale used by the pipeline: ASCII and shapes have their own cell size.
-fn effective_scale(settings: &Settings) -> u32 {
+pub(crate) fn effective_scale(settings: &Settings) -> u32 {
     match settings.mode {
         Mode::Dither => settings.scale.max(1),
         Mode::Ascii | Mode::Shapes | Mode::Clean => 1,
@@ -150,7 +162,11 @@ fn prepare(input: &Image, settings: &Settings) -> Image {
 /// The processed image at `1/scale` resolution (one pixel per dither cell), before the
 /// "after" effects. Used for vector export.
 pub fn process_cells(input: &Image, settings: &Settings) -> Image {
-    let work = prepare(input, settings);
+    render(prepare(input, settings), settings)
+}
+
+/// The dither / ASCII / shapes stage on an already prepared image.
+fn render(work: Image, settings: &Settings) -> Image {
     match settings.mode {
         Mode::Dither => settings
             .algorithm

@@ -118,7 +118,11 @@ impl App {
                 self.load_image(ctx, m.clone());
                 None
             }
-            Some(m) => Some(m.clone()),
+            Some(m) => {
+                // Don't leave the previous media under this project (a save would record it).
+                self.close_media();
+                Some(m.clone())
+            }
             None => None,
         };
         self.apply_loaded(
