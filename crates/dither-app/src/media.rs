@@ -11,6 +11,34 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 impl App {
+    /// Rebuilds the result texture and colour shares from the last result image,
+    /// dimming everything but the highlighted palette colour.
+    pub fn refresh_result(&mut self, ctx: &egui::Context) {
+        let Some(img) = self.result_img.clone() else {
+            return;
+        };
+        let pal = &self.settings.palette;
+        self.presence = self.settings.remap.presence(pal, &img);
+        let tex = match self
+            .highlight
+            .and_then(|i| pal.colors.get(i).map(|&c| (i, c)))
+        {
+            Some((i, base)) => {
+                let o = self.settings.remap.output(i, base);
+                let mut dim = (*img).clone();
+                for p in dim.pixels_mut() {
+                    if [p[0], p[1], p[2]] != [o.0, o.1, o.2] {
+                        let g = ((p[0] as u16 + p[1] as u16 + p[2] as u16) / 3 / 4 + 20) as u8;
+                        *p = [g, g, g, p[3]];
+                    }
+                }
+                to_texture(ctx, "result", &dim)
+            }
+            None => to_texture(ctx, "result", &img),
+        };
+        self.tex_result = Some(tex);
+    }
+
     /// Open files dropped on the window: a project or preset first, otherwise an image.
     pub fn open_dropped(&mut self, ctx: &egui::Context) {
         let dropped: Vec<PathBuf> = ctx.input(|i| {

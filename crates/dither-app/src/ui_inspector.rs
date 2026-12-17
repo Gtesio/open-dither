@@ -137,31 +137,87 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                     .corner_radius(8),
             );
             let mut picked: Option<Palette> = None;
-            egui::Popup::menu(&pick).width(300.0).show(|ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(420.0)
-                    .show(ui, |ui| {
-                        for cat in app.library.categories() {
-                            widgets::overline(ui, &cat);
-                            for p in app.library.palettes.iter().filter(|p| {
-                                p.category.as_deref().unwrap_or(t("Altro", "Other")) == cat
-                            }) {
-                                let r = ui.horizontal(|ui| {
-                                    widgets::swatches(ui, &p.colors[..p.colors.len().min(8)], 10.0);
-                                    ui.add(egui::Button::selectable(
-                                        p.name == pal.name && p.category == pal.category,
-                                        &p.name,
-                                    ))
+            if pick.clicked() {
+                app.pal_pick = (!app.pal_pick.0, None);
+            }
+            if app.pal_pick.0 {
+                let pos = app.pal_pick.1.unwrap_or_else(|| {
+                    egui::pos2(pick.rect.left() - 322.0, pick.rect.top())
+                        .max(egui::pos2(76.0, 60.0))
+                });
+                let area = egui::Area::new(egui::Id::NULL.with("palette-picker"))
+                    .order(egui::Order::Foreground)
+                    .movable(true)
+                    .constrain(true)
+                    .current_pos(pos)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::new()
+                            .fill(theme::PANEL)
+                            .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                            .corner_radius(12)
+                            .shadow(egui::epaint::Shadow {
+                                offset: [0, 16],
+                                blur: 48,
+                                spread: 0,
+                                color: Color32::from_black_alpha(140),
+                            })
+                            .inner_margin(egui::Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.set_width(290.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(t("⠿ Palette", "⠿ Palettes"))
+                                            .family(theme::display())
+                                            .size(15.0)
+                                            .color(theme::TEXT),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("✕").clicked() {
+                                                app.pal_pick.0 = false;
+                                            }
+                                        },
+                                    );
                                 });
-                                if r.inner.clicked() {
-                                    picked = Some(p.clone());
-                                }
-                            }
-                        }
+                                egui::ScrollArea::vertical()
+                                    .max_height(420.0)
+                                    .show(ui, |ui| {
+                                        for cat in app.library.categories() {
+                                            widgets::overline(ui, &cat);
+                                            for p in app.library.palettes.iter().filter(|p| {
+                                                p.category.as_deref().unwrap_or(t("Altro", "Other"))
+                                                    == cat
+                                            }) {
+                                                let r = ui.horizontal(|ui| {
+                                                    widgets::swatches(
+                                                        ui,
+                                                        &p.colors[..p.colors.len().min(8)],
+                                                        10.0,
+                                                    );
+                                                    ui.add(egui::Button::selectable(
+                                                        p.name == pal.name
+                                                            && p.category == pal.category,
+                                                        &p.name,
+                                                    ))
+                                                });
+                                                if r.inner.clicked() {
+                                                    picked = Some(p.clone());
+                                                }
+                                            }
+                                        }
+                                    });
+                            });
                     });
-            });
+                app.pal_pick.1 = Some(area.response.rect.min);
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    app.pal_pick.0 = false;
+                }
+            }
             if let Some(p) = picked {
                 app.settings.palette = p;
+                app.settings.remap = Default::default();
+                app.highlight = None;
                 app.selected_swatch = 0;
             }
 
@@ -190,6 +246,12 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             });
+            if uses_palette && n > 0 {
+                tonal_map(ui, &pal, app.settings.metric);
+            }
+            if uses_palette && n > 0 {
+                crate::ui_remap::section(app, ui);
+            }
             if let Some(c) = pal.colors.get(app.selected_swatch) {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -528,4 +590,35 @@ fn tool_title(tool: Tool) -> (&'static str, &'static str) {
             ),
         ),
     }
+}
+
+/// Grey ramp (top) next to the palette colour each grey is replaced with (bottom).
+fn tonal_map(ui: &mut egui::Ui, pal: &Palette, metric: ColorMetric) {
+    widgets::overline(ui, t("Cosa sostituisce", "What it replaces"));
+    let m = dither_core::color::Matcher::new(&pal.colors, metric);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+    let steps = 64usize;
+    let w = rect.width() / steps as f32;
+    let p = ui.painter();
+    for i in 0..steps {
+        let v = (i as f32 / (steps - 1) as f32 * 255.0).round();
+        let c = pal.colors[m.nearest(v, v, v)];
+        let x = rect.left() + i as f32 * w;
+        let g = v as u8;
+        p.rect_filled(
+            egui::Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(w + 0.5, 13.0)),
+            0.0,
+            Color32::from_rgb(g, g, g),
+        );
+        p.rect_filled(
+            egui::Rect::from_min_size(egui::pos2(x, rect.top() + 15.0), Vec2::new(w + 0.5, 15.0)),
+            0.0,
+            Color32::from_rgb(c.0, c.1, c.2),
+        );
+    }
+    resp.on_hover_text(t(
+        "Sopra: toni di grigio dell'originale. Sotto: il colore della palette che li sostituisce (il più vicino). Con il dithering i toni intermedi alternano i colori vicini.",
+        "Top: grey tones of the original. Bottom: the palette colour that replaces them (nearest). Dithering mixes neighbouring colours in between.",
+    ));
 }

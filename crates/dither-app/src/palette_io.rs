@@ -41,6 +41,8 @@ impl App {
         }
         if let Some(p) = last {
             self.settings.palette = p;
+            self.settings.remap = Default::default();
+            self.highlight = None;
             self.request();
         }
         self.status = if failed.is_empty() {
