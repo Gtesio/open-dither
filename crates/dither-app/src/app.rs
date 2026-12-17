@@ -126,6 +126,8 @@ pub struct App {
     pub zoom: Option<f32>,
     pub fit_zoom: f32,
     pub algo: ui_algo::Browser,
+    /// Floating palette library: open flag and dragged position.
+    pub pal_pick: (bool, Option<egui::Pos2>),
     /// Command palette (Ctrl+K).
     pub palette: commands::Palette,
     /// Top left corner of the inspector, where pop-overs attach.
@@ -260,6 +262,7 @@ impl App {
             zoom: None,
             fit_zoom: 1.0,
             algo: ui_algo::Browser::default(),
+            pal_pick: (false, None),
             palette: commands::Palette::default(),
             inspector_left_top: egui::Pos2::ZERO,
             selected_effect: None,

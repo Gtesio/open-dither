@@ -48,6 +48,8 @@ pub struct Browser {
     pub hover_restore: Option<Algorithm>,
     /// Where the browser opens (top right corner), set by the inspector field.
     anchor: egui::Pos2,
+    /// Where the window was dragged to; reset when it opens.
+    pos: Option<egui::Pos2>,
     thumbs: Thumbs,
 }
 
@@ -60,6 +62,7 @@ impl Default for Browser {
             focus_search: false,
             hover_restore: None,
             anchor: egui::Pos2::ZERO,
+            pos: None,
             thumbs: Thumbs::default(),
         }
     }
@@ -336,6 +339,7 @@ pub fn field(app: &mut App, ui: &mut egui::Ui) {
 pub fn open(app: &mut App, anchor: egui::Pos2) {
     app.algo.open = true;
     app.algo.anchor = anchor;
+    app.algo.pos = None;
     app.algo.focus_search = true;
     app.algo.query.clear();
     app.algo.filter = if app.tool() == crate::Tool::Woodcut {
@@ -398,10 +402,15 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let mut close_now = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
-    let pos = egui::pos2(app.algo.anchor.x - BROWSER_W - 12.0, app.algo.anchor.y);
-    let area = egui::Area::new(egui::Id::unique("algo-browser"))
+    let pos = app.algo.pos.unwrap_or_else(|| {
+        egui::pos2(app.algo.anchor.x - BROWSER_W - 12.0, app.algo.anchor.y)
+            .max(egui::pos2(76.0, 60.0))
+    });
+    let area = egui::Area::new(egui::Id::NULL.with("algo-browser"))
         .order(egui::Order::Foreground)
-        .fixed_pos(pos.max(egui::pos2(76.0, 60.0)))
+        .movable(true)
+        .constrain(true)
+        .current_pos(pos)
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(theme::PANEL)
@@ -419,7 +428,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(t("Scegli algoritmo", "Choose algorithm"))
+                            RichText::new(t("⠿ Scegli algoritmo", "⠿ Choose algorithm"))
                                 .family(theme::display())
                                 .size(15.0)
                                 .color(theme::TEXT),
@@ -647,12 +656,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             }
         }
     }
-    // A click outside closes it (the field toggles it itself).
-    let outside = ctx.input(|i| i.pointer.any_pressed())
-        && ctx.pointer_interact_pos().is_some_and(|p| {
-            !area.response.rect.contains(p) && p.x < area.response.rect.right() + 12.0
-        });
-    if close_now || outside {
+    app.algo.pos = Some(area.response.rect.min);
+    if close_now {
         close(app);
     }
 }
