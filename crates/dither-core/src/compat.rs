@@ -8,7 +8,7 @@
 //! has no equivalent is listed in [`Imported::notes`] instead of being dropped silently.
 
 use crate::ascii::{Charset, GlyphColor};
-use crate::dither::{DotShape, Kernel, Matrix, ModulationMode, WoodcutStyle};
+use crate::dither::{DotShape, Kernel, LineAxis, Matrix, ModulationMode, WoodcutStyle};
 use crate::effects::{Axis, BlendMode};
 use crate::effects::{Effect, Layer};
 use crate::project::StillAnimation;
@@ -117,6 +117,23 @@ fn map_property(path: &str, v: f64) -> Option<(&'static str, f64)> {
         "adjustments.sharpen" => ("/adjustments/sharpen", v / 100.0),
         "dither.scale" => ("/scale", scale(v) as f64),
         "ascii.characterOffset" => ("/ascii/offset", v),
+        // Line diffusion controls; the exact path isn't published, accept both forms.
+        p if p.starts_with("dither.") => {
+            let key = p
+                .trim_start_matches("dither.")
+                .trim_start_matches("controls.");
+            let ptr = match key {
+                "orbOffset" => "/algorithm/orb_offset",
+                "orbSize" => "/algorithm/orb_size",
+                "orbIntensity" => "/algorithm/orb_intensity",
+                "orbRandom" => "/algorithm/orb_random",
+                "orbCount" => "/algorithm/orb_count",
+                "lineScale" => "/algorithm/line_scale",
+                "luminanceThreshold" => "/algorithm/threshold",
+                _ => return None,
+            };
+            (ptr, v)
+        }
         "ascii.depth" => ("/ascii/cell", v.clamp(3.0, 48.0)),
         _ => return None,
     })
@@ -187,6 +204,53 @@ fn algorithm(style: &str, controls: &Value, notes: &mut Vec<Note>) -> Option<Alg
             bias: ctl("horizontalBias").unwrap_or(5.0) as f32,
             spacing: 4.0,
         },
+        "orbdiffusex" | "orbdiffusey" | "orbdiffuse" => {
+            let mut a = Algorithm::orb_diffuse(if n.ends_with('x') {
+                LineAxis::X
+            } else {
+                LineAxis::Y
+            });
+            if let Algorithm::OrbDiffuse {
+                line_scale,
+                orb_count,
+                orb_size,
+                orb_intensity,
+                orb_random,
+                orb_offset,
+                orb_direction,
+                ..
+            } = &mut a
+            {
+                let set = |v: &mut f32, k: &str| {
+                    if let Some(x) = ctl(k) {
+                        *v = x as f32;
+                    }
+                };
+                set(line_scale, "lineScale");
+                set(orb_size, "orbSize");
+                set(orb_intensity, "orbIntensity");
+                set(orb_random, "orbRandom");
+                set(orb_offset, "orbOffset");
+                if let Some(x) = ctl("orbCount") {
+                    *orb_count = x.max(0.0) as u32;
+                }
+                if let Some(x) = controls.get("orbDirection").and_then(Value::as_bool) {
+                    *orb_direction = x;
+                }
+            }
+            a
+        }
+        "contrastawarex" | "contrastawarey" | "contrastaware" => Algorithm::ContrastAware {
+            axis: if n.ends_with('x') {
+                LineAxis::X
+            } else {
+                LineAxis::Y
+            },
+            threshold: 50.0,
+            line_scale: ctl("lineScale").unwrap_or(1.0) as f32,
+            falloff: 2.6,
+        },
+        s if s.starts_with("artifactmodulation") => Algorithm::artifact_modulation(),
         "bayer" => Algorithm::Ordered {
             matrix: Matrix::Bayer8,
             spread: 128.0,
@@ -238,6 +302,27 @@ fn algorithm(style: &str, controls: &Value, notes: &mut Vec<Note>) -> Option<Alg
             Algorithm::default()
         }
     })
+}
+
+/// Temporal variation settings (`speed` in pattern changes per ten frames of `fps`).
+fn temporal_variation(st: &Value, fps: f64) -> Effect {
+    let pattern = match st
+        .get("pattern")
+        .and_then(Value::as_str)
+        .map(norm)
+        .as_deref()
+    {
+        Some("bayer" | "ordered") => Matrix::Bayer8,
+        Some("noise" | "whitenoise" | "random") => Matrix::WhiteNoise,
+        _ => Matrix::BlueNoise,
+    };
+    Effect::TemporalVariation {
+        pattern,
+        intensity: f(st, "intensity").unwrap_or(1.0).clamp(0.0, 5.0) as f32,
+        speed: (f(st, "speed").unwrap_or(1.0) * 10.0 / fps).clamp(0.0, 4.0) as f32,
+        scale: f(st, "scale").unwrap_or(1.0).clamp(1.0, 16.0) as f32,
+        frame: 0,
+    }
 }
 
 fn blend_mode(name: &str) -> BlendMode {
@@ -355,9 +440,15 @@ pub fn import(json: &str) -> Result<Imported, String> {
             a.denoise = (v / 100.0).clamp(0.0, 1.0) as f32;
         }
     }
-    // Luminance threshold: higher means darker.
-    s.adjustments.brightness =
-        (s.adjustments.brightness - ((threshold - 50.0) / 100.0) as f32).clamp(-1.0, 1.0);
+    // Luminance threshold: higher means darker. Line diffusions have their own.
+    match &mut s.algorithm {
+        Algorithm::OrbDiffuse { threshold: t, .. }
+        | Algorithm::ContrastAware { threshold: t, .. } => *t = threshold as f32,
+        _ => {
+            s.adjustments.brightness =
+                (s.adjustments.brightness - ((threshold - 50.0) / 100.0) as f32).clamp(-1.0, 1.0)
+        }
+    }
 
     // ASCII and shapes.
     let ascii = p.get("ascii").cloned().unwrap_or(Value::Null);
@@ -493,7 +584,6 @@ pub fn import(json: &str) -> Result<Imported, String> {
         })
         .unwrap_or_default();
     let inst = p.get("effectInstances").cloned().unwrap_or(Value::Null);
-    let mut temporal: Option<u32> = None;
     for id in &order {
         let Some(e) = inst.get(id) else { continue };
         let st = e.get("settings").cloned().unwrap_or(Value::Null);
@@ -592,11 +682,7 @@ pub fn import(json: &str) -> Result<Imported, String> {
                 }
                 continue;
             }
-            "temporalVariation" => {
-                let speed = f(&st, "speed").unwrap_or(5.0).max(0.1);
-                temporal = Some(((6.0 / speed).round() as u32).clamp(1, 60));
-                continue;
-            }
+            "temporalVariation" => Some(temporal_variation(&st, 30.0)),
             "subtexture" => {
                 notes.push(Note::Subtexture);
                 continue;
@@ -653,10 +739,6 @@ pub fn import(json: &str) -> Result<Imported, String> {
 
     // Animation (projects).
     let mut timeline = Timeline::default();
-    if let Some(n) = temporal {
-        timeline.pattern_every = n;
-        timeline.reseed_every = n;
-    }
     let cfg = p.get("animationConfig").cloned().unwrap_or(Value::Null);
     let fps = f(&cfg, "fps").unwrap_or(30.0).max(1.0);
     let duration = f(&cfg, "duration").unwrap_or(5.0).max(0.1);
@@ -684,19 +766,20 @@ pub fn import(json: &str) -> Result<Imported, String> {
             }
         }
     }
+    // Projects keep the temporal variation outside the pipeline order: use their fps.
+    let has_temporal = s
+        .effects
+        .iter()
+        .any(|l| matches!(l.effect, Effect::TemporalVariation { .. }));
     let temporal = inst
         .as_object()
         .into_iter()
         .flat_map(|m| m.values())
         .find(|e| e.get("type").and_then(Value::as_str) == Some("temporalVariation"));
-    if let Some(t) = temporal {
-        if t.pointer("/settings/enabled").and_then(Value::as_bool) == Some(true) {
-            let speed = t
-                .pointer("/settings/speed")
-                .and_then(Value::as_f64)
-                .unwrap_or(1.0);
-            timeline.pattern_every =
-                (fps / (speed.max(0.05) * 10.0)).round().clamp(1.0, 60.0) as u32;
+    if let (false, Some(t)) = (has_temporal, temporal) {
+        let st = t.get("settings").cloned().unwrap_or(Value::Null);
+        if st.get("enabled").and_then(Value::as_bool) == Some(true) {
+            s.effects.push(Layer::new(temporal_variation(&st, fps)));
         }
     }
     let still_animation = (kind == PROJECT_TYPE
@@ -815,5 +898,47 @@ mod tests {
         assert_eq!(t.value_at(150.0, Interp::Linear), Some(2.0));
         assert!((t.value_at(300.0, Interp::Linear).unwrap() - 1.83).abs() < 1e-6);
         assert!(import("{\"type\":\"other\"}").is_err());
+    }
+
+    #[test]
+    fn imports_orbs_with_temporal_variation_and_floating_orbs() {
+        let json = r##"{"type":"dither-boy-project","name":"Orbs",
+          "colorPalette":{"customColors":["#000000","#0062FF"]},
+          "dither":{"category":"special","style":"orb-diffuse-y","scale":49,"luminanceThreshold":60,
+            "controls":{"lineScale":1,"orbCount":50,"orbSize":10,"orbIntensity":20,"orbRandom":50,"orbOffset":0,"orbDirection":false}},
+          "effectInstances":{"tv":{"type":"temporalVariation","settings":{"enabled":true,"pattern":"blueNoise","intensity":1.8,"speed":0.9}}},
+          "pipelineOrder":[],
+          "animationLayers":[{"propertyPath":"dither.orbOffset","fromValue":-30,"toValue":0,"startTime":0,"endTime":5,"easing":"linear"}],
+          "animationConfig":{"duration":5,"fps":30}}"##;
+        let i = import(json).unwrap();
+        match &i.settings.algorithm {
+            Algorithm::OrbDiffuse {
+                axis,
+                threshold,
+                orb_count,
+                orb_random,
+                ..
+            } => {
+                assert_eq!(*axis, LineAxis::Y);
+                assert_eq!((*threshold, *orb_count, *orb_random), (60.0, 50, 50.0));
+            }
+            a => panic!("{a:?}"),
+        }
+        assert_eq!(i.settings.adjustments.brightness, 0.0);
+        assert!(matches!(
+            i.settings.effects[0].effect,
+            Effect::TemporalVariation { pattern: Matrix::BlueNoise, intensity, .. } if intensity == 1.8
+        ));
+        let t = i.timeline.track("/algorithm/orb_offset").unwrap();
+        assert_eq!(t.value_at(75.0, Interp::Linear), Some(-15.0));
+        // The frame reaches the effect, and the offset the algorithm.
+        let s = i.timeline.settings_at(&i.settings, 75);
+        assert!(matches!(
+            s.effects[0].effect,
+            Effect::TemporalVariation { frame: 75, .. }
+        ));
+        assert!(
+            matches!(s.algorithm, Algorithm::OrbDiffuse { orb_offset, .. } if orb_offset == -15.0)
+        );
     }
 }

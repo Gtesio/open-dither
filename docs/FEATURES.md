@@ -41,6 +41,8 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Special effects | ✅ CMYK halftone, medieval woodcut (5 styles), wave dither, ASCII Matrix look, shape dithering, ASCII tool, stacked with epsilon/neo glow, lens curve, tint, painted mixed media, light layers |
 | Halftone (round/square/diamond/line dots, angle), CMYK halftone | ✅ |
 | Modulation lines (thickness and wave modes), Atkinson line modulation, diffusion lines (Stucki, Floyd–Steinberg, Jarvis) | ✅ |
+| Orb diffuse X / Y (diffusion drawn as lines, with orbs that bend and light them: count, size, intensity, randomness, offset to animate, direction) | ✅ |
+| Glitch diffusions: contrast aware X / Y (after Li & Mould 2010, drawn as lines), artifact modulation (JPEG-like block patterns, shifted blocks) | ✅ |
 | Medieval woodcut: Block, Contour, Crosshatch, Outline, Parallel, with spacing, angle, smoothing and palette-tinted paper | ✅ |
 
 ## Colour
@@ -79,6 +81,7 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Timeline editor with live preview / live playback (play, loop, scrub, thumbnails) | ✅ |
 | Keyframed (animatable) parameters: any number in the settings (algorithm, scale, adjustments, effects, ASCII, shapes), linear / smooth / step interpolation | ✅ |
 | Temporal effects: pattern that moves every N frames, glitch seeds that change every N frames | ✅ |
+| Temporal variation effect: blue noise / white noise / Bayer / gradient pattern that changes every frame (intensity, speed, scale) | ✅ |
 | Animate a still image (duration and fps, keyframes, MP4/GIF/PNG-sequence export) | ✅ |
 | Pre-made animations: 8 built-in templates (reveal, ASCII reveal, fade out, pixel focus, glitch pulse, scrolling text, flare sweep, living light); importing an external project brings its animation | ✅ |
 

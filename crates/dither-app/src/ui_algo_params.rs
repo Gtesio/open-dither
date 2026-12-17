@@ -3,7 +3,7 @@
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets::fmt::{deg, num, pct, px};
-use crate::widgets::{self, check, row, slider_f32};
+use crate::widgets::{self, check, row, slider_f32, slider_u32};
 use dither_core::dither::DotShape;
 use dither_core::Algorithm;
 use eframe::egui::{self, RichText, Ui};
@@ -390,8 +390,146 @@ pub fn algorithm_params(ui: &mut Ui, alg: &mut Algorithm) -> bool {
                 px,
             );
         }
+        Algorithm::OrbDiffuse {
+            threshold,
+            line_scale,
+            orb_count,
+            orb_size,
+            orb_intensity,
+            orb_random,
+            orb_offset,
+            orb_direction,
+            seed,
+            ..
+        } => {
+            c |= line_controls(ui, threshold, line_scale);
+            let int = |v: f32| format!("{v:.0}");
+            c |= slider_u32(
+                ui,
+                t("Numero orbi", "Orb count"),
+                orb_count,
+                0..=50,
+                8,
+                |v| v.to_string(),
+            );
+            c |= slider_f32(
+                ui,
+                t("Dimensione orbi", "Orb size"),
+                orb_size,
+                0.0..=100.0,
+                20.0,
+                int,
+            );
+            c |= slider_f32(
+                ui,
+                t("Intensità orbi", "Orb intensity"),
+                orb_intensity,
+                0.0..=100.0,
+                60.0,
+                int,
+            );
+            c |= slider_f32(
+                ui,
+                t("Casualità orbi", "Orb random"),
+                orb_random,
+                0.0..=100.0,
+                0.0,
+                int,
+            );
+            c |= slider_f32(
+                ui,
+                t("Spostamento orbi", "Orb offset"),
+                orb_offset,
+                -100.0..=100.0,
+                0.0,
+                int,
+            );
+            c |= check(
+                ui,
+                t("Orbi di traverso alle linee", "Orbs move across lines"),
+                orb_direction,
+            );
+            c |= widgets::seed(ui, seed);
+            ui.label(
+                RichText::new(t(
+                    "Anima «Spostamento orbi» sulla timeline per farli fluttuare.",
+                    "Animate “Orb offset” on the timeline to make the orbs float.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+        }
+        Algorithm::ContrastAware {
+            threshold,
+            line_scale,
+            falloff,
+            ..
+        } => {
+            c |= line_controls(ui, threshold, line_scale);
+            c |= slider_f32(
+                ui,
+                t("Caduta con la distanza", "Distance falloff"),
+                falloff,
+                0.5..=4.0,
+                2.6,
+                num,
+            );
+            ui.label(
+                RichText::new(t(
+                    "Più bassa = bordi più netti, più alta = toni più fedeli.",
+                    "Lower = sharper edges, higher = truer tones.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+        }
+        Algorithm::ArtifactModulation {
+            strength,
+            block,
+            glitch,
+            seed,
+        } => {
+            c |= slider_f32(
+                ui,
+                t("Modulazione", "Modulation"),
+                strength,
+                0.0..=10.0,
+                4.0,
+                num,
+            );
+            c |= slider_f32(ui, t("Blocco", "Block"), block, 2.0..=32.0, 8.0, px);
+            c |= slider_f32(
+                ui,
+                t("Blocchi spostati", "Shifted blocks"),
+                glitch,
+                0.0..=1.0,
+                0.05,
+                pct,
+            );
+            c |= widgets::seed(ui, seed);
+        }
     }
     c
+}
+
+/// Threshold and line width, shared by the line diffusions.
+fn line_controls(ui: &mut Ui, threshold: &mut f32, line_scale: &mut f32) -> bool {
+    let int = |v: f32| format!("{v:.0}");
+    slider_f32(
+        ui,
+        t("Soglia di luminanza", "Luminance threshold"),
+        threshold,
+        0.0..=100.0,
+        50.0,
+        int,
+    ) | slider_f32(
+        ui,
+        t("Spessore linee", "Line scale"),
+        line_scale,
+        1.0..=10.0,
+        1.0,
+        px,
+    )
 }
 
 fn shape_picker(ui: &mut Ui, shape: &mut DotShape) -> bool {
