@@ -2,6 +2,7 @@
 //! gradient and live preview in the middle, colour picker on the right.
 //! Edits apply to the image live; "Annulla" restores the palette it was opened with.
 
+use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
 use crate::App;
@@ -74,13 +75,11 @@ fn c32(c: Rgb) -> Color32 {
 
 fn harmony_label(h: Harmony) -> &'static str {
     match h {
-        Harmony::Monochromatic => crate::i18n::t("Monocromatica", "Monochromatic"),
-        Harmony::Complementary => crate::i18n::t("Complementare", "Complementary"),
-        Harmony::Analogous => crate::i18n::t("Analoga", "Analogous"),
-        Harmony::Triadic => crate::i18n::t("Triadica", "Triadic"),
-        Harmony::SplitComplementary => {
-            crate::i18n::t("Complementare divisa", "Split complementary")
-        }
+        Harmony::Monochromatic => t("Monocromatica", "Monochromatic"),
+        Harmony::Complementary => t("Complementare", "Complementary"),
+        Harmony::Analogous => t("Analoga", "Analogous"),
+        Harmony::Triadic => t("Triadica", "Triadic"),
+        Harmony::SplitComplementary => t("Complementare divisa", "Split complementary"),
     }
 }
 
@@ -266,7 +265,7 @@ fn library_list(app: &mut App, ui: &mut egui::Ui) {
     };
     ui.add(
         egui::TextEdit::singleline(&mut ed.search)
-            .hint_text(crate::i18n::t("Cerca palette", "Search palettes"))
+            .hint_text(t("Cerca palette", "Search palettes"))
             .desired_width(f32::INFINITY),
     );
     ui.add_space(4.0);
@@ -397,7 +396,7 @@ fn swatches(ui: &mut egui::Ui, ed: &mut PaletteEditor) {
             egui::FontId::proportional(18.0),
             col,
         );
-        if r.on_hover_text(crate::i18n::t("Aggiungi colore", "Add colour"))
+        if r.on_hover_text(t("Aggiungi colore", "Add colour"))
             .clicked()
             && n < 256
         {
@@ -415,14 +414,10 @@ fn swatches(ui: &mut egui::Ui, ed: &mut PaletteEditor) {
 fn gradient(ui: &mut egui::Ui, ed: &mut PaletteEditor, status: &mut String) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(crate::i18n::t(
-                "Sfumatura della palette",
-                "Palette gradient",
-            ))
-            .family(theme::strong()),
+            RichText::new(t("Sfumatura della palette", "Palette gradient")).family(theme::strong()),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if widgets::secondary(ui, crate::i18n::t("Esporta PNG 4K", "Export 4K PNG")).clicked() {
+            if widgets::secondary(ui, t("Esporta PNG 4K", "Export 4K PNG")).clicked() {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("PNG", &["png"])
                     .set_file_name(format!("{}-sfumatura.png", ed.working.name))
@@ -480,7 +475,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(crate::i18n::t("Editor palette", "Palette editor"))
+                            RichText::new(t("Editor palette", "Palette editor"))
                                 .family(theme::display())
                                 .size(16.0),
                         );
@@ -488,7 +483,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         ui.add(
                             egui::TextEdit::singleline(&mut ed.working.name)
                                 .desired_width(220.0)
-                                .hint_text(crate::i18n::t("Nome della palette", "Palette name")),
+                                .hint_text(t("Nome della palette", "Palette name")),
                         );
                         ui.label(
                             RichText::new(crate::trf!(
@@ -505,7 +500,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                         .fill(Color32::TRANSPARENT)
                                         .stroke(Stroke::NONE),
                                 )
-                                .on_hover_text(crate::i18n::t(
+                                .on_hover_text(t(
                                     "Chiudi e tieni la palette applicata",
                                     "Close and keep the palette applied",
                                 ))
@@ -557,11 +552,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         channels(ui, ed);
                         ui.add_space(8.0);
                         if ed.working.colors.len() > 1
-                            && widgets::secondary(
-                                ui,
-                                crate::i18n::t("Rimuovi colore", "Remove colour"),
-                            )
-                            .clicked()
+                            && widgets::secondary(ui, t("Rimuovi colore", "Remove colour"))
+                                .clicked()
                         {
                             ed.working.colors.remove(ed.selected);
                             ed.working.shares = None;
@@ -579,21 +571,20 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         if widgets::secondary(
                             ui,
-                            crate::i18n::t("Importa JSON, GPL o hex…", "Import JSON, GPL or hex…"),
+                            t("Importa JSON, GPL o hex…", "Import JSON, GPL or hex…"),
                         )
                         .clicked()
                         {
                             import(app);
                         }
-                        if widgets::secondary(ui, crate::i18n::t("Esporta…", "Export…")).clicked()
-                        {
+                        if widgets::secondary(ui, t("Esporta…", "Export…")).clicked() {
                             export(app);
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if widgets::primary(
                                 ui,
                                 app.accent,
-                                crate::i18n::t("Salva in libreria", "Save to library"),
+                                t("Salva in libreria", "Save to library"),
                             )
                             .clicked()
                             {
@@ -602,7 +593,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                             }
                             if ui
                                 .add(
-                                    egui::Button::new(crate::i18n::t("Annulla", "Cancel"))
+                                    egui::Button::new(t("Annulla", "Cancel"))
                                         .fill(Color32::TRANSPARENT),
                                 )
                                 .clicked()
@@ -642,32 +633,26 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
     swatches(ui, ed);
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        if widgets::secondary(
-            ui,
-            crate::i18n::t("Ordina per luminosità", "Sort by lightness"),
-        )
-        .clicked()
-        {
+        if widgets::secondary(ui, t("Ordina per luminosità", "Sort by lightness")).clicked() {
             let c = ed.sel();
             palette_edit::sort_by_lightness(&mut ed.working);
             ed.working.shares = None;
             let i = ed.working.colors.iter().position(|&x| x == c).unwrap_or(0);
             ed.select(i);
         }
-        if widgets::secondary(ui, crate::i18n::t("Mescola", "Shuffle")).clicked() {
+        if widgets::secondary(ui, t("Mescola", "Shuffle")).clicked() {
             ed.seed = ed.seed.wrapping_add(1);
             palette_edit::shuffle(&mut ed.working, ed.seed);
             ed.working.shares = None;
             ed.select(ed.selected);
         }
         let label = if ed.eyedropper {
-            RichText::new(crate::i18n::t("Contagocce attivo", "Eyedropper on"))
-                .color(app.accent.text)
+            RichText::new(t("Contagocce attivo", "Eyedropper on")).color(app.accent.text)
         } else {
-            RichText::new(crate::i18n::t("Contagocce", "Eyedropper"))
+            RichText::new(t("Contagocce", "Eyedropper"))
         };
         if widgets::secondary(ui, label)
-            .on_hover_text(crate::i18n::t(
+            .on_hover_text(t(
                 "Clicca sull'anteprima per prendere un colore dall'immagine originale",
                 "Click the preview to pick a colour from the original image",
             ))
@@ -675,15 +660,12 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
         {
             ed.eyedropper = !ed.eyedropper;
         }
-        if widgets::secondary(
-            ui,
-            crate::i18n::t("Estrai dall'immagine", "Extract from image"),
-        )
-        .on_hover_text(crate::i18n::t(
-            "Sostituisce i colori con quelli dominanti dell'immagine (stesso numero)",
-            "Replaces the colours with the image's dominant ones (same number)",
-        ))
-        .clicked()
+        if widgets::secondary(ui, t("Estrai dall'immagine", "Extract from image"))
+            .on_hover_text(t(
+                "Sostituisce i colori con quelli dominanti dell'immagine (stesso numero)",
+                "Replaces the colours with the image's dominant ones (same number)",
+            ))
+            .clicked()
         {
             if let Some(src) = &app.source {
                 let n = ed.working.colors.len().max(2);
@@ -696,7 +678,7 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.add_space(6.0);
     ui.label(
-        RichText::new(crate::i18n::t(
+        RichText::new(t(
             "Armonie a partire dal colore scelto",
             "Harmonies from the chosen colour",
         ))
@@ -734,9 +716,9 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
         if ui
             .add_sized(
                 [use_w, 40.0],
-                egui::Button::new(crate::i18n::t("Usa queste", "Use these")),
+                egui::Button::new(t("Usa queste", "Use these")),
             )
-            .on_hover_text(crate::i18n::t(
+            .on_hover_text(t(
                 "Sostituisce i colori della palette con l'armonia",
                 "Replaces the palette colours with the harmony",
             ))
@@ -757,18 +739,15 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
     let ed = app.palette_editor.as_mut().unwrap();
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(crate::i18n::t(
-                "Anteprima sull'immagine",
-                "Preview on the image",
-            ))
-            .family(theme::strong()),
+            RichText::new(t("Anteprima sull'immagine", "Preview on the image"))
+                .family(theme::strong()),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(if ed.eyedropper {
-                    crate::i18n::t("clicca per prendere un colore", "click to pick a colour")
+                    t("clicca per prendere un colore", "click to pick a colour")
                 } else {
-                    crate::i18n::t("si aggiorna mentre modifichi", "updates as you edit")
+                    t("si aggiorna mentre modifichi", "updates as you edit")
                 })
                 .size(12.0)
                 .color(theme::TEXT_MUTED),
@@ -801,7 +780,7 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
         }
         _ => {
             ui.label(
-                RichText::new(crate::i18n::t(
+                RichText::new(t(
                     "Apri un'immagine per vedere l'anteprima.",
                     "Open an image to see the preview.",
                 ))
@@ -861,10 +840,10 @@ fn save(app: &mut App) {
         return;
     };
     if ed.working.name.trim().is_empty() {
-        ed.working.name = crate::i18n::t("Senza nome", "Untitled").into();
+        ed.working.name = t("Senza nome", "Untitled").into();
     }
     if ed.working.category.is_none() || ed.working.category.as_deref() == Some("Built-in") {
-        ed.working.category = Some(crate::i18n::t("Personali", "Custom").into());
+        ed.working.category = Some(t("Personali", "Custom").into());
     }
     let p = ed.working.clone();
     app.status = match app.library.add(p.clone()) {

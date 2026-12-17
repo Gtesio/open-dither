@@ -2,6 +2,7 @@
 //! palette (Ctrl+K) both run from it.
 
 use crate::catalog;
+use crate::i18n::t;
 use crate::{theme, App, Compare, DialogTab, PreviewQuality, Tool};
 use dither_core::effects::{Effect, Layer};
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Stroke, Vec2};
@@ -96,7 +97,6 @@ pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
 
 /// All commands, in menu order.
 pub fn all() -> Vec<Item> {
-    use crate::i18n::t;
     let file = t("File", "File");
     let edit = t("Modifica", "Edit");
     let view = t("Vista", "View");
@@ -426,7 +426,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                     let before = app.palette.query.clone();
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut app.palette.query)
-                            .hint_text(crate::i18n::t(
+                            .hint_text(t(
                                 "Cerca comandi, effetti, algoritmi…",
                                 "Search commands, effects, algorithms…",
                             ))
@@ -446,7 +446,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                         .show(ui, |ui| {
                             if hits.is_empty() {
                                 ui.label(
-                                    RichText::new(crate::i18n::t(
+                                    RichText::new(t(
                                         "Nessun comando trovato.",
                                         "No command found.",
                                     ))
@@ -497,7 +497,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                         });
                     ui.add_space(2.0);
                     ui.label(
-                        RichText::new(crate::i18n::t(
+                        RichText::new(t(
                             "↑↓ per scegliere · Invio per eseguire · Esc per chiudere",
                             "↑↓ to choose · Enter to run · Esc to close",
                         ))

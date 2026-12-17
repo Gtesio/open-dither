@@ -1,7 +1,8 @@
 //! Inspector sections for the ASCII and Shapes tools.
 
+use crate::i18n::t;
 use crate::theme;
-use crate::widgets::{self, slider_f32, slider_u32};
+use crate::widgets::{self, row, slider_f32, slider_u32};
 use dither_core::ascii::{AsciiFont, Charset, Distribution, GlyphColor};
 use dither_core::shapes::{
     theme_code, Band, CustomShape, Feather, Layout, Shape, ShapeColor, SizeMode,
@@ -9,43 +10,36 @@ use dither_core::shapes::{
 use dither_core::{AsciiSettings, Rgb, ShapeSettings};
 use eframe::egui::{self, RichText, Ui};
 
-fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::TEXT_2));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
-    });
-}
-
 fn charset_label(c: Charset) -> &'static str {
     match c {
         Charset::Standard => "Standard",
-        Charset::Detailed => crate::i18n::t("Dettagliato (70)", "Detailed (70)"),
-        Charset::Blocks => crate::i18n::t("Blocchi ░▒▓█", "Blocks ░▒▓█"),
-        Charset::Binary => crate::i18n::t("Binario 01", "Binary 01"),
-        Charset::Dots => crate::i18n::t("Punti ·•●", "Dots ·•●"),
-        Charset::Letters => crate::i18n::t("Lettere", "Letters"),
-        Charset::Symbols => crate::i18n::t("Simboli Unicode", "Unicode symbols"),
-        Charset::Geometric => crate::i18n::t("Forme geometriche", "Geometric shapes"),
-        Charset::Lines => crate::i18n::t("Linee ─┼╬", "Lines ─┼╬"),
+        Charset::Detailed => t("Dettagliato (70)", "Detailed (70)"),
+        Charset::Blocks => t("Blocchi ░▒▓█", "Blocks ░▒▓█"),
+        Charset::Binary => t("Binario 01", "Binary 01"),
+        Charset::Dots => t("Punti ·•●", "Dots ·•●"),
+        Charset::Letters => t("Lettere", "Letters"),
+        Charset::Symbols => t("Simboli Unicode", "Unicode symbols"),
+        Charset::Geometric => t("Forme geometriche", "Geometric shapes"),
+        Charset::Lines => t("Linee ─┼╬", "Lines ─┼╬"),
         Charset::Braille => "Braille",
-        Charset::Arrows => crate::i18n::t("Frecce", "Arrows"),
-        Charset::Medieval => crate::i18n::t("Medievale", "Medieval"),
-        Charset::Text => crate::i18n::t("Testo / nome", "Text / name"),
-        Charset::Custom => crate::i18n::t("Personalizzato", "Custom"),
+        Charset::Arrows => t("Frecce", "Arrows"),
+        Charset::Medieval => t("Medievale", "Medieval"),
+        Charset::Text => t("Testo / nome", "Text / name"),
+        Charset::Custom => t("Personalizzato", "Custom"),
     }
 }
 
 fn charset_hint(c: Charset) -> Option<&'static str> {
     match c {
-        Charset::Braille => Some(crate::i18n::t(
+        Charset::Braille => Some(t(
             "Ogni cella è 2×4 punti, accesi uno per uno dall'immagine.",
             "Each cell is 2×4 dots, each lit from the image.",
         )),
-        Charset::Arrows => Some(crate::i18n::t(
+        Charset::Arrows => Some(t(
             "Le frecce puntano verso la luce; le zone piatte diventano punti.",
             "Arrows point towards the light; flat areas become dots.",
         )),
-        Charset::Text => Some(crate::i18n::t(
+        Charset::Text => Some(t(
             "La frase viene scritta, in ordine, sulle celle illuminate.",
             "The phrase is written, in order, over the lit cells.",
         )),
@@ -56,7 +50,7 @@ fn charset_hint(c: Charset) -> Option<&'static str> {
 fn font_label(f: &AsciiFont) -> String {
     match f {
         AsciiFont::Mono => "Mono".into(),
-        AsciiFont::Gothic => crate::i18n::t("Gotico", "Gothic").into(),
+        AsciiFont::Gothic => t("Gotico", "Gothic").into(),
         AsciiFont::File(p) => std::path::Path::new(p)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -91,7 +85,7 @@ fn looks() -> Vec<(&'static str, AsciiSettings)> {
             },
         ),
         (
-            crate::i18n::t("Frecce", "Arrows"),
+            t("Frecce", "Arrows"),
             AsciiSettings {
                 charset: Charset::Arrows,
                 cell: 12,
@@ -102,7 +96,7 @@ fn looks() -> Vec<(&'static str, AsciiSettings)> {
             },
         ),
         (
-            crate::i18n::t("Medievale", "Medieval"),
+            t("Medievale", "Medieval"),
             AsciiSettings {
                 charset: Charset::Medieval,
                 font: AsciiFont::Gothic,
@@ -114,7 +108,7 @@ fn looks() -> Vec<(&'static str, AsciiSettings)> {
             },
         ),
         (
-            crate::i18n::t("Il tuo nome", "Your name"),
+            t("Il tuo nome", "Your name"),
             AsciiSettings {
                 charset: Charset::Text,
                 custom: "DITHER FORGE ".into(),
@@ -125,7 +119,7 @@ fn looks() -> Vec<(&'static str, AsciiSettings)> {
                 ..d()
             },
         ),
-        (crate::i18n::t("Classico", "Classic"), d()),
+        (t("Classico", "Classic"), d()),
     ]
 }
 
@@ -134,24 +128,11 @@ fn color_field(ui: &mut Ui, label: &str, hex: &mut String) {
     row(ui, label, |ui| {
         let mut auto = hex.is_empty();
         if !auto {
-            let c = Rgb::from_hex(hex).unwrap_or(Rgb(255, 255, 255));
-            let mut c32 = egui::Color32::from_rgb(c.0, c.1, c.2);
-            if egui::color_picker::color_edit_button_srgba(
-                ui,
-                &mut c32,
-                egui::color_picker::Alpha::Opaque,
-            )
-            .changed()
-            {
-                *hex = Rgb(c32.r(), c32.g(), c32.b()).to_hex();
-            }
+            widgets::hex_color(ui, hex, Rgb(255, 255, 255));
         }
         if ui
-            .checkbox(
-                &mut auto,
-                crate::i18n::t("dalla palette", "from the palette"),
-            )
-            .on_hover_text(crate::i18n::t(
+            .checkbox(&mut auto, t("dalla palette", "from the palette"))
+            .on_hover_text(t(
                 "Usa il colore più chiaro / più scuro della palette",
                 "Use the lightest / darkest palette colour",
             ))
@@ -171,7 +152,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
     widgets::section(
         ui,
         "sec-ascii-looks",
-        crate::i18n::t("Stili rapidi", "Quick styles"),
+        t("Stili rapidi", "Quick styles"),
         "",
         true,
         |ui| {
@@ -187,31 +168,27 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
     widgets::section(
         ui,
         "sec-ascii",
-        crate::i18n::t("Caratteri", "Characters"),
+        t("Caratteri", "Characters"),
         summary,
         true,
         |ui| {
-            row(
-                ui,
-                crate::i18n::t("Set di caratteri", "Character set"),
-                |ui| {
-                    egui::ComboBox::from_id_salt("charset")
-                        .selected_text(charset_label(s.charset))
-                        .width(170.0)
-                        .show_ui(ui, |ui| {
-                            for c in Charset::ALL {
-                                ui.selectable_value(&mut s.charset, c, charset_label(c));
-                            }
-                        });
-                },
-            );
+            row(ui, t("Set di caratteri", "Character set"), |ui| {
+                egui::ComboBox::from_id_salt("charset")
+                    .selected_text(charset_label(s.charset))
+                    .width(170.0)
+                    .show_ui(ui, |ui| {
+                        for c in Charset::ALL {
+                            ui.selectable_value(&mut s.charset, c, charset_label(c));
+                        }
+                    });
+            });
             match s.charset {
                 Charset::Custom => {
                     ui.add(
                         egui::TextEdit::singleline(&mut s.custom)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
-                            .hint_text(crate::i18n::t(
+                            .hint_text(t(
                                 "dal più chiaro al più denso, es.  .oO@",
                                 "from lightest to densest, e.g.  .oO@",
                             )),
@@ -221,7 +198,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
                     ui.add(
                         egui::TextEdit::singleline(&mut s.custom)
                             .desired_width(f32::INFINITY)
-                            .hint_text(crate::i18n::t(
+                            .hint_text(t(
                                 "un nome, delle iniziali, una frase…",
                                 "a name, initials, a phrase…",
                             )),
@@ -239,58 +216,54 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             if let Some(h) = charset_hint(s.charset) {
                 ui.label(RichText::new(h).small().color(theme::TEXT_MUTED));
             }
-            row(
-                ui,
-                crate::i18n::t("Carattere tipografico", "Typeface"),
-                |ui| {
-                    if ui
-                        .button("File…")
-                        .on_hover_text(crate::i18n::t(
-                            "Un font TTF/OTF dal disco (i caratteri mancanti usano il Mono)",
-                            "A TTF/OTF font from disk (missing characters use Mono)",
-                        ))
-                        .clicked()
+            row(ui, t("Carattere tipografico", "Typeface"), |ui| {
+                if ui
+                    .button("File…")
+                    .on_hover_text(t(
+                        "Un font TTF/OTF dal disco (i caratteri mancanti usano il Mono)",
+                        "A TTF/OTF font from disk (missing characters use Mono)",
+                    ))
+                    .clicked()
+                {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Font", &["ttf", "otf", "ttc"])
+                        .pick_file()
                     {
-                        if let Some(p) = rfd::FileDialog::new()
-                            .add_filter("Font", &["ttf", "otf", "ttc"])
-                            .pick_file()
-                        {
-                            s.font = AsciiFont::File(p.display().to_string());
-                        }
+                        s.font = AsciiFont::File(p.display().to_string());
                     }
-                    let mut kind = match s.font {
-                        AsciiFont::Gothic => 1,
-                        AsciiFont::File(_) => 2,
-                        AsciiFont::Mono => 0,
+                }
+                let mut kind = match s.font {
+                    AsciiFont::Gothic => 1,
+                    AsciiFont::File(_) => 2,
+                    AsciiFont::Mono => 0,
+                };
+                let before = kind;
+                let file = font_label(&s.font);
+                let mut opts = vec![(0, "Mono"), (1, t("Gotico", "Gothic"))];
+                if matches!(s.font, AsciiFont::File(_)) {
+                    opts.push((2, file.as_str()));
+                }
+                widgets::segmented(ui, &mut kind, &opts);
+                if kind != before {
+                    s.font = match kind {
+                        1 => AsciiFont::Gothic,
+                        _ => AsciiFont::Mono,
                     };
-                    let before = kind;
-                    let file = font_label(&s.font);
-                    let mut opts = vec![(0, "Mono"), (1, crate::i18n::t("Gotico", "Gothic"))];
-                    if matches!(s.font, AsciiFont::File(_)) {
-                        opts.push((2, file.as_str()));
-                    }
-                    widgets::segmented(ui, &mut kind, &opts);
-                    if kind != before {
-                        s.font = match kind {
-                            1 => AsciiFont::Gothic,
-                            _ => AsciiFont::Mono,
-                        };
-                    }
-                },
-            );
+                }
+            });
             if !matches!(
                 s.charset,
                 Charset::Braille | Charset::Arrows | Charset::Text
             ) {
-                row(ui, crate::i18n::t("Distribuzione", "Distribution"), |ui| {
+                row(ui, t("Distribuzione", "Distribution"), |ui| {
                     widgets::segmented(
                         ui,
                         &mut s.distribution,
                         &[
-                            (Distribution::Linear, crate::i18n::t("Lineare", "Linear")),
+                            (Distribution::Linear, t("Lineare", "Linear")),
                             (
                                 Distribution::BrightnessMatched,
-                                crate::i18n::t("Per luminosità", "By brightness"),
+                                t("Per luminosità", "By brightness"),
                             ),
                         ],
                     );
@@ -299,7 +272,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             let (_, h) = s.cell_size();
             slider_u32(
                 ui,
-                crate::i18n::t("Larghezza cella", "Cell width"),
+                t("Larghezza cella", "Cell width"),
                 &mut s.cell,
                 3..=48,
                 8,
@@ -307,7 +280,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Proporzione cella", "Cell aspect ratio"),
+                t("Proporzione cella", "Cell aspect ratio"),
                 &mut s.aspect,
                 0.5..=4.0,
                 2.0,
@@ -315,7 +288,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Contrasto", "Contrast"),
+                t("Contrasto", "Contrast"),
                 &mut s.contrast,
                 -0.8..=2.0,
                 0.0,
@@ -327,7 +300,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             ) {
                 slider_f32(
                     ui,
-                    crate::i18n::t("Soglia", "Threshold"),
+                    t("Soglia", "Threshold"),
                     &mut s.threshold,
                     0.0..=1.0,
                     0.15,
@@ -339,52 +312,40 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
     widgets::section(
         ui,
         "sec-ascii-color",
-        crate::i18n::t("Colori", "Colours"),
+        t("Colori", "Colours"),
         "",
         true,
         |ui| {
-            row(
-                ui,
-                crate::i18n::t("Colore caratteri", "Character colour"),
-                |ui| {
-                    widgets::segmented(
-                        ui,
-                        &mut s.color,
-                        &[
-                            (GlyphColor::Mono, "Mono"),
-                            (GlyphColor::Palette, "Palette"),
-                            (GlyphColor::Source, crate::i18n::t("Originale", "Original")),
-                        ],
-                    );
-                },
-            );
+            row(ui, t("Colore caratteri", "Character colour"), |ui| {
+                widgets::segmented(
+                    ui,
+                    &mut s.color,
+                    &[
+                        (GlyphColor::Mono, "Mono"),
+                        (GlyphColor::Palette, "Palette"),
+                        (GlyphColor::Source, t("Originale", "Original")),
+                    ],
+                );
+            });
             if s.color == GlyphColor::Mono {
-                color_field(ui, crate::i18n::t("Inchiostro", "Ink"), &mut s.foreground);
+                color_field(ui, t("Inchiostro", "Ink"), &mut s.foreground);
             }
-            color_field(
-                ui,
-                crate::i18n::t("Sfondo", "Background"),
-                &mut s.background,
-            );
-            row(
-                ui,
-                crate::i18n::t("Scuro su chiaro", "Dark on light"),
-                |ui| {
-                    ui.checkbox(&mut s.invert, "");
-                },
-            );
+            color_field(ui, t("Sfondo", "Background"), &mut s.background);
+            row(ui, t("Scuro su chiaro", "Dark on light"), |ui| {
+                ui.checkbox(&mut s.invert, "");
+            });
         },
     );
     widgets::section(
         ui,
         "sec-ascii-anim",
-        crate::i18n::t("Animazione caratteri", "Character animation"),
+        t("Animazione caratteri", "Character animation"),
         "",
         false,
         |ui| {
             slider_f32(
                 ui,
-                crate::i18n::t("Spostamento caratteri", "Character offset"),
+                t("Spostamento caratteri", "Character offset"),
                 &mut s.offset,
                 -40.0..=40.0,
                 0.0,
@@ -392,24 +353,29 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Sfarfallio", "Flicker"),
+                t("Sfarfallio", "Flicker"),
                 &mut s.flicker,
                 0.0..=1.0,
                 0.0,
                 |v| format!("{:.0}%", v * 100.0),
             );
-            row(ui, crate::i18n::t("Seme", "Seed"), |ui| {
+            row(ui, t("Seme", "Seed"), |ui| {
                 ui.add(egui::DragValue::new(&mut s.seed).range(0..=99_999));
             });
             ui.label(
-            RichText::new(
-                crate::i18n::t("In modalità Video anima «Spostamento caratteri» per farli scorrere (nel testo: la frase scorre). Con «Seed ogni N fot.» lo sfarfallio cambia nel tempo.", "In Video mode animate «Character offset» to scroll them (in text mode the phrase scrolls). With «Seed every N fr.» the flicker changes over time."),
-            )
-            .small()
-            .color(theme::TEXT_MUTED),
-        );
+                RichText::new(t(
+                    "In modalità Video anima «Spostamento caratteri» per farli \
+                        scorrere (nel testo: la frase scorre). Con «Seed ogni N \
+                        fot.» lo sfarfallio cambia nel tempo.",
+                    "In Video mode animate «Character offset» to scroll them (in \
+                        text mode the phrase scrolls). With «Seed every N fr.» the \
+                        flicker changes over time.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
             ui.label(
-                RichText::new(crate::i18n::t(
+                RichText::new(t(
                     "Esporta come TXT per avere il testo, o come PNG/MP4/GIF per l'immagine.",
                     "Export as TXT for the text, or as PNG/MP4/GIF for the image.",
                 ))
@@ -422,23 +388,23 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
 
 pub fn shape_label(s: Shape) -> &'static str {
     match s {
-        Shape::Empty => crate::i18n::t("Vuoto", "Empty"),
-        Shape::Dot => crate::i18n::t("Puntino", "Dot"),
-        Shape::Circle => crate::i18n::t("Cerchio", "Circle"),
-        Shape::Ring => crate::i18n::t("Anello", "Ring"),
-        Shape::Square => crate::i18n::t("Quadrato", "Square"),
-        Shape::Diamond => crate::i18n::t("Rombo", "Diamond"),
-        Shape::Triangle => crate::i18n::t("Triangolo", "Triangle"),
-        Shape::Cross => crate::i18n::t("Croce ×", "Cross ×"),
-        Shape::Plus => crate::i18n::t("Più +", "Plus +"),
-        Shape::Star => crate::i18n::t("Stella", "Star"),
-        Shape::HLine => crate::i18n::t("Linea orizzontale", "Horizontal line"),
-        Shape::VLine => crate::i18n::t("Linea verticale", "Vertical line"),
-        Shape::Slash => crate::i18n::t("Barra /", "Slash /"),
-        Shape::Full => crate::i18n::t("Pieno", "Full"),
-        Shape::Hexagon => crate::i18n::t("Esagono", "Hexagon"),
-        Shape::Heart => crate::i18n::t("Cuore", "Heart"),
-        Shape::Custom(_) => crate::i18n::t("Personalizzata", "Custom"),
+        Shape::Empty => t("Vuoto", "Empty"),
+        Shape::Dot => t("Puntino", "Dot"),
+        Shape::Circle => t("Cerchio", "Circle"),
+        Shape::Ring => t("Anello", "Ring"),
+        Shape::Square => t("Quadrato", "Square"),
+        Shape::Diamond => t("Rombo", "Diamond"),
+        Shape::Triangle => t("Triangolo", "Triangle"),
+        Shape::Cross => t("Croce ×", "Cross ×"),
+        Shape::Plus => t("Più +", "Plus +"),
+        Shape::Star => t("Stella", "Star"),
+        Shape::HLine => t("Linea orizzontale", "Horizontal line"),
+        Shape::VLine => t("Linea verticale", "Vertical line"),
+        Shape::Slash => t("Barra /", "Slash /"),
+        Shape::Full => t("Pieno", "Full"),
+        Shape::Hexagon => t("Esagono", "Hexagon"),
+        Shape::Heart => t("Cuore", "Heart"),
+        Shape::Custom(_) => t("Personalizzata", "Custom"),
     }
 }
 
@@ -446,7 +412,7 @@ fn shape_name(sh: Shape, custom: &[CustomShape]) -> String {
     match sh {
         Shape::Custom(i) => match custom.get(i as usize) {
             Some(c) => format!("★ {}", c.name),
-            None => crate::i18n::t("★ (mancante)", "★ (missing)").into(),
+            None => t("★ (mancante)", "★ (missing)").into(),
         },
         sh => shape_label(sh).into(),
     }
@@ -462,7 +428,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
     };
     vec![
         (
-            crate::i18n::t("Mezzatinta", "Halftone"),
+            t("Mezzatinta", "Halftone"),
             ShapeSettings {
                 bands: vec![
                     band(Shape::Empty, 1.0, "#000000"),
@@ -480,7 +446,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
             },
         ),
         (
-            crate::i18n::t("Alveare", "Beehive"),
+            t("Alveare", "Beehive"),
             ShapeSettings {
                 bands: vec![
                     band(Shape::Empty, 1.0, ""),
@@ -496,7 +462,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
             },
         ),
         (
-            crate::i18n::t("Mosaico", "Mosaic"),
+            t("Mosaico", "Mosaic"),
             ShapeSettings {
                 bands: vec![
                     band(Shape::Empty, 1.0, ""),
@@ -513,7 +479,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
             },
         ),
         (
-            crate::i18n::t("Cuori", "Hearts"),
+            t("Cuori", "Hearts"),
             ShapeSettings {
                 bands: vec![
                     band(Shape::Empty, 1.0, ""),
@@ -527,7 +493,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
             },
         ),
         (
-            crate::i18n::t("Stelle", "Stars"),
+            t("Stelle", "Stars"),
             ShapeSettings {
                 bands: vec![
                     band(Shape::Empty, 1.0, ""),
@@ -541,7 +507,7 @@ fn shape_themes() -> Vec<(&'static str, ShapeSettings)> {
                 ..d()
             },
         ),
-        (crate::i18n::t("Classico", "Classic"), d()),
+        (t("Classico", "Classic"), d()),
     ]
 }
 
@@ -549,7 +515,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
     widgets::section(
         ui,
         "sec-shapes-themes",
-        crate::i18n::t("Temi", "Themes"),
+        t("Temi", "Themes"),
         "",
         true,
         |ui| {
@@ -567,8 +533,8 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             let mut code: String = ui.data_mut(|d| d.get_temp(code_id).unwrap_or_default());
             ui.horizontal(|ui| {
                 if ui
-                    .button(crate::i18n::t("Copia codice tema", "Copy theme code"))
-                    .on_hover_text(crate::i18n::t(
+                    .button(t("Copia codice tema", "Copy theme code"))
+                    .on_hover_text(t(
                         "Copia negli appunti un codice che descrive queste forme, da condividere",
                         "Copy to the clipboard a code describing these shapes, to share",
                     ))
@@ -579,9 +545,9 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                 ui.add(
                     egui::TextEdit::singleline(&mut code)
                         .desired_width(90.0)
-                        .hint_text(crate::i18n::t("incolla un codice…", "paste a code…")),
+                        .hint_text(t("incolla un codice…", "paste a code…")),
                 );
-                if ui.button(crate::i18n::t("Applica", "Apply")).clicked() {
+                if ui.button(t("Applica", "Apply")).clicked() {
                     match theme_code::decode(&code) {
                         Ok(t) => {
                             *s = t;
@@ -593,7 +559,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             });
             if !code.trim().is_empty() && theme_code::decode(&code).is_err() {
                 ui.label(
-                    RichText::new(crate::i18n::t("Codice non valido", "Invalid code"))
+                    RichText::new(t("Codice non valido", "Invalid code"))
                         .small()
                         .color(theme::TEXT_MUTED),
                 );
@@ -606,15 +572,20 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
     widgets::section(
         ui,
         "sec-shapes",
-        crate::i18n::t("Fasce", "Bands"),
+        t("Fasce", "Bands"),
         &summary,
         true,
         |ui| {
             ui.label(
-            RichText::new(crate::i18n::t("Una forma per fascia di luminosità, dalla più scura alla più chiara. «da» sposta il punto in cui inizia la fascia.", "One shape per brightness band, from darkest to lightest. «from» moves where the band starts."))
+                RichText::new(t(
+                    "Una forma per fascia di luminosità, dalla più scura alla più \
+                    chiara. «da» sposta il punto in cui inizia la fascia.",
+                    "One shape per brightness band, from darkest to lightest. \
+                    «from» moves where the band starts.",
+                ))
                 .small()
                 .color(theme::TEXT_MUTED),
-        );
+            );
             let mut edges = s.edges();
             let mut edges_changed = false;
             let mut remove = None;
@@ -627,7 +598,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                     ui.spacing_mut().interact_size.x = 30.0;
                     if i == 0 {
                         ui.label(
-                            RichText::new(crate::i18n::t("da   0%", "from   0%"))
+                            RichText::new(t("da   0%", "from   0%"))
                                 .monospace()
                                 .color(theme::TEXT_FAINT),
                         );
@@ -638,7 +609,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                                 .range(0.0..=100.0)
                                 .speed(0.5)
                                 .max_decimals(0)
-                                .prefix(crate::i18n::t("da ", "from "))
+                                .prefix(t("da ", "from "))
                                 .suffix("%"),
                         );
                         if r.changed() {
@@ -670,7 +641,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                                 .max_decimals(0)
                                 .suffix("%"),
                         )
-                        .on_hover_text(crate::i18n::t(
+                        .on_hover_text(t(
                             "Dimensione della forma in questa fascia",
                             "Size of the shape in this band",
                         ))
@@ -694,7 +665,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                     if n > 1
                         && ui
                             .small_button("✕")
-                            .on_hover_text(crate::i18n::t("Rimuovi fascia", "Remove band"))
+                            .on_hover_text(t("Rimuovi fascia", "Remove band"))
                             .clicked()
                     {
                         remove = Some(i);
@@ -713,16 +684,15 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             }
             ui.horizontal(|ui| {
                 if s.bands.len() < 12
-                    && widgets::dashed(ui, crate::i18n::t("+ Aggiungi fascia", "+ Add band"))
-                        .clicked()
+                    && widgets::dashed(ui, t("+ Aggiungi fascia", "+ Add band")).clicked()
                 {
                     s.bands.push(Band::new(Shape::Square));
                     s.stops.clear();
                 }
                 if !s.stops.is_empty()
                     && ui
-                        .small_button(crate::i18n::t("Fasce uguali", "Equal bands"))
-                        .on_hover_text(crate::i18n::t(
+                        .small_button(t("Fasce uguali", "Equal bands"))
+                        .on_hover_text(t(
                             "Distribuisci le fasce in modo uniforme",
                             "Spread the bands evenly",
                         ))
@@ -737,13 +707,13 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
     widgets::section(
         ui,
         "sec-shapes-layout",
-        crate::i18n::t("Disposizione", "Layout"),
+        t("Disposizione", "Layout"),
         "",
         true,
         |ui| {
             slider_u32(
                 ui,
-                crate::i18n::t("Dimensione cella", "Cell size"),
+                t("Dimensione cella", "Cell size"),
                 &mut s.cell,
                 3..=96,
                 12,
@@ -751,38 +721,35 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Dimensione forme", "Shape size"),
+                t("Dimensione forme", "Shape size"),
                 &mut s.scale,
                 0.1..=2.5,
                 1.0,
                 |v| format!("{:.0}%", v * 100.0),
             );
-            row(ui, crate::i18n::t("Dimensione", "Size"), |ui| {
+            row(ui, t("Dimensione", "Size"), |ui| {
                 widgets::segmented(
                     ui,
                     &mut s.size,
                     &[
-                        (SizeMode::Fixed, crate::i18n::t("Per fascia", "Per band")),
-                        (
-                            SizeMode::ByBrightness,
-                            crate::i18n::t("Per luminosità", "By brightness"),
-                        ),
+                        (SizeMode::Fixed, t("Per fascia", "Per band")),
+                        (SizeMode::ByBrightness, t("Per luminosità", "By brightness")),
                     ],
                 );
             });
-            row(ui, crate::i18n::t("Griglia", "Grid"), |ui| {
+            row(ui, t("Griglia", "Grid"), |ui| {
                 widgets::segmented(
                     ui,
                     &mut s.layout,
                     &[
-                        (Layout::Square, crate::i18n::t("Quadrata", "Square")),
-                        (Layout::Hex, crate::i18n::t("Esagonale", "Hexagonal")),
+                        (Layout::Square, t("Quadrata", "Square")),
+                        (Layout::Hex, t("Esagonale", "Hexagonal")),
                     ],
                 );
             });
             slider_f32(
                 ui,
-                crate::i18n::t("Rotazione", "Rotation"),
+                t("Rotazione", "Rotation"),
                 &mut s.rotation,
                 -180.0..=180.0,
                 0.0,
@@ -790,7 +757,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Rotazione casuale", "Random rotation"),
+                t("Rotazione casuale", "Random rotation"),
                 &mut s.rotation_jitter,
                 0.0..=180.0,
                 0.0,
@@ -798,44 +765,35 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Sfumatura fasce", "Band feather"),
+                t("Sfumatura fasce", "Band feather"),
                 &mut s.feather,
                 0.0..=1.0,
                 0.0,
                 |v| format!("{:.0}%", v * 100.0),
             );
             if s.feather > 0.0 {
-                row(
-                    ui,
-                    crate::i18n::t("Stile sfumatura", "Feather style"),
-                    |ui| {
-                        widgets::segmented(
-                            ui,
-                            &mut s.feather_style,
-                            &[
-                                (Feather::Ordered, crate::i18n::t("Ordinata", "Ordered")),
-                                (Feather::Random, crate::i18n::t("Casuale", "Random")),
-                            ],
-                        );
-                    },
-                );
+                row(ui, t("Stile sfumatura", "Feather style"), |ui| {
+                    widgets::segmented(
+                        ui,
+                        &mut s.feather_style,
+                        &[
+                            (Feather::Ordered, t("Ordinata", "Ordered")),
+                            (Feather::Random, t("Casuale", "Random")),
+                        ],
+                    );
+                });
             }
-            slider_f32(
-                ui,
-                crate::i18n::t("Tono", "Tone"),
-                &mut s.tone,
-                -2.0..=2.0,
-                0.0,
-                |v| format!("{v:+.1}"),
-            );
-            row(ui, crate::i18n::t("Bordi netti", "Hard edges"), |ui| {
-                ui.checkbox(&mut s.crisp, "").on_hover_text(crate::i18n::t(
+            slider_f32(ui, t("Tono", "Tone"), &mut s.tone, -2.0..=2.0, 0.0, |v| {
+                format!("{v:+.1}")
+            });
+            row(ui, t("Bordi netti", "Hard edges"), |ui| {
+                ui.checkbox(&mut s.crisp, "").on_hover_text(t(
                     "Senza anti-aliasing: pixel puliti, adatti a stampa e pixel art",
                     "No anti-aliasing: clean pixels, good for print and pixel art",
                 ));
             });
             if s.rotation_jitter > 0.0 || (s.feather > 0.0 && s.feather_style == Feather::Random) {
-                row(ui, crate::i18n::t("Seme", "Seed"), |ui| {
+                row(ui, t("Seme", "Seed"), |ui| {
                     ui.add(egui::DragValue::new(&mut s.seed).range(0..=99_999));
                 });
             }
@@ -845,34 +803,26 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
     widgets::section(
         ui,
         "sec-shapes-color",
-        crate::i18n::t("Colori forme", "Shape colours"),
+        t("Colori forme", "Shape colours"),
         "",
         true,
         |ui| {
-            row(ui, crate::i18n::t("Colore forme", "Shape colour"), |ui| {
+            row(ui, t("Colore forme", "Shape colour"), |ui| {
                 widgets::segmented(
                     ui,
                     &mut s.color,
                     &[
                         (ShapeColor::Mono, "Mono"),
                         (ShapeColor::Palette, "Palette"),
-                        (ShapeColor::Source, crate::i18n::t("Originale", "Original")),
-                        (ShapeColor::Bands, crate::i18n::t("Per fascia", "Per band")),
+                        (ShapeColor::Source, t("Originale", "Original")),
+                        (ShapeColor::Bands, t("Per fascia", "Per band")),
                     ],
                 );
             });
-            color_field(
-                ui,
-                crate::i18n::t("Sfondo", "Background"),
-                &mut s.background,
-            );
-            row(
-                ui,
-                crate::i18n::t("Scuro su chiaro", "Dark on light"),
-                |ui| {
-                    ui.checkbox(&mut s.invert, "");
-                },
-            );
+            color_field(ui, t("Sfondo", "Background"), &mut s.background);
+            row(ui, t("Scuro su chiaro", "Dark on light"), |ui| {
+                ui.checkbox(&mut s.invert, "");
+            });
         },
     );
 
@@ -880,12 +830,12 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
     widgets::section(
         ui,
         "sec-shapes-custom",
-        crate::i18n::t("Forme personalizzate", "Custom shapes"),
+        t("Forme personalizzate", "Custom shapes"),
         &summary,
         false,
         |ui| {
             ui.label(
-                RichText::new(crate::i18n::t(
+                RichText::new(t(
                     "Da un PNG con trasparenza, o da un'immagine scura su fondo chiaro.",
                     "From a PNG with transparency, or a dark image on a light background.",
                 ))
@@ -899,7 +849,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .small_button("✕")
-                            .on_hover_text(crate::i18n::t("Elimina", "Delete"))
+                            .on_hover_text(t("Elimina", "Delete"))
                             .clicked()
                         {
                             remove = Some(i);
@@ -920,17 +870,10 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                 }
             }
             if s.custom.len() < 32
-                && widgets::dashed(
-                    ui,
-                    crate::i18n::t("+ Forma da immagine…", "+ Shape from image…"),
-                )
-                .clicked()
+                && widgets::dashed(ui, t("+ Forma da immagine…", "+ Shape from image…")).clicked()
             {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        crate::i18n::t("Immagini", "Images"),
-                        dither_core::io::IMAGE_EXTS,
-                    )
+                    .add_filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
                     .pick_file()
                 {
                     match dither_core::io::load(&path) {

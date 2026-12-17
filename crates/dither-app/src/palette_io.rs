@@ -1,5 +1,6 @@
 //! Palette files: import into the library, export, extraction from the image.
 
+use crate::i18n::t;
 use crate::App;
 use dither_core::io::{self, has_ext};
 use dither_core::Palette;
@@ -84,7 +85,7 @@ pub fn read_palette(path: &std::path::Path) -> Result<Palette, String> {
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| crate::i18n::t("Importata", "Imported").into());
+        .unwrap_or_else(|| t("Importata", "Imported").into());
     let found = if has_ext(path, &["png"]) {
         let img = io::load(path).map_err(|e| e.to_string())?;
         dither_core::palette_edit::from_swatch_image(&name, &img)
@@ -92,7 +93,7 @@ pub fn read_palette(path: &std::path::Path) -> Result<Palette, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         dither_core::palette_edit::parse_bytes(&name, &bytes)
     };
-    found.ok_or_else(|| crate::i18n::t("nessun colore trovato", "no colours found").to_string())
+    found.ok_or_else(|| t("nessun colore trovato", "no colours found").to_string())
 }
 
 /// Save dialog listing every palette format we write.
@@ -100,13 +101,10 @@ pub fn palette_save_dialog(name: &str) -> Option<PathBuf> {
     use dither_core::palette_edit::PaletteFormat as F;
     let mut d = rfd::FileDialog::new();
     for (label, f) in [
-        (crate::i18n::t("Palette JSON", "JSON palette"), F::Json),
+        (t("Palette JSON", "JSON palette"), F::Json),
         ("GIMP / Inkscape / Krita (.gpl)", F::Gpl),
         ("Adobe Swatch Exchange (.ase)", F::Ase),
-        (
-            crate::i18n::t("Lista hex (Lospec)", "Hex list (Lospec)"),
-            F::Hex,
-        ),
+        (t("Lista hex (Lospec)", "Hex list (Lospec)"), F::Hex),
         ("JASC / PaintShop / Aseprite (.pal)", F::Jasc),
         ("Paint.NET (.txt)", F::PaintNet),
     ] {

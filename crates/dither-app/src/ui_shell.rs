@@ -1,5 +1,6 @@
 //! Top bar, tool rail and status bar.
 
+use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
 use crate::{App, DialogTab, Tool};
@@ -32,11 +33,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                 // Menus.
                 let items = crate::commands::all();
                 ui.spacing_mut().item_spacing.x = 0.0;
-                for title in [
-                    crate::i18n::t("File", "File"),
-                    crate::i18n::t("Modifica", "Edit"),
-                    crate::i18n::t("Vista", "View"),
-                ] {
+                for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
                     crate::commands::menu(app, ui, title, &items);
                 }
                 ui.spacing_mut().item_spacing.x = 10.0;
@@ -48,7 +45,12 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                                 .truncate()
                                 .sense(Sense::click()),
                         );
-                        if r.on_hover_text(crate::i18n::t("Apri un'altra immagine (Ctrl+O)", "Open another image (Ctrl+O)")).clicked() {
+                        if r.on_hover_text(t(
+                            "Apri un'altra immagine (Ctrl+O)",
+                            "Open another image (Ctrl+O)",
+                        ))
+                        .clicked()
+                        {
                             app.open_image(&ctx);
                         }
                         ui.label(
@@ -59,7 +61,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         );
                     }
                     None => {
-                        if ui.link(crate::i18n::t("Apri un'immagine…", "Open an image…")).clicked() {
+                        if ui.link(t("Apri un'immagine…", "Open an image…")).clicked() {
                             app.open_image(&ctx);
                         }
                     }
@@ -79,10 +81,17 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         ui.horizontal(|ui| {
-                            mode_button(ui, &mut mode, 0, crate::i18n::t("Immagine", "Image"), true)
-                                .on_hover_text(crate::i18n::t("Lavora su un'immagine (con un video aperto: il fotogramma corrente)", "Work on an image (with a video open: the current frame)"));
-                            mode_button(ui, &mut mode, 1, "Video", true)
-                                .on_hover_text(crate::i18n::t("Timeline, keyframe ed esportazione MP4/GIF: apre un video, oppure anima l'immagine caricata", "Timeline, keyframes and MP4/GIF export: opens a video, or animates the loaded image"));
+                            mode_button(ui, &mut mode, 0, t("Immagine", "Image")).on_hover_text(t(
+                                "Lavora su un'immagine (con un video aperto: il fotogramma \
+                                        corrente)",
+                                "Work on an image (with a video open: the current frame)",
+                            ));
+                            mode_button(ui, &mut mode, 1, "Video").on_hover_text(t(
+                                "Timeline, keyframe ed esportazione MP4/GIF: apre un video, \
+                                        oppure anima l'immagine caricata",
+                                "Timeline, keyframes and MP4/GIF export: opens a video, or \
+                                        animates the loaded image",
+                            ));
                         });
                     });
                 if mode != before_mode {
@@ -106,14 +115,17 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if widgets::primary(ui, app.accent, crate::i18n::t("Esporta", "Export"))
+                    if widgets::primary(ui, app.accent, t("Esporta", "Export"))
                         .on_hover_text("Ctrl+E")
                         .clicked()
                     {
                         app.show_dialog = true;
                         app.dialog_tab = DialogTab::Export;
                     }
-                    let preset = app.preset_name.clone().unwrap_or_else(|| crate::i18n::t("Nessuno", "None").into());
+                    let preset = app
+                        .preset_name
+                        .clone()
+                        .unwrap_or_else(|| t("Nessuno", "None").into());
                     let pr = ui.add(
                         egui::Button::new(
                             RichText::new(format!("Preset · {preset}  ▾")).color(theme::TEXT),
@@ -126,13 +138,13 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     egui::Popup::menu(&pr).show(|ui| {
                         use crate::commands::Cmd;
                         for (cmd, label) in [
-                            (Cmd::LoadPreset, crate::i18n::t("Carica preset…", "Load preset…")),
-                            (Cmd::SavePreset, crate::i18n::t("Salva preset…", "Save preset…")),
+                            (Cmd::LoadPreset, t("Carica preset…", "Load preset…")),
+                            (Cmd::SavePreset, t("Salva preset…", "Save preset…")),
                             (
                                 Cmd::ImportExternal,
-                                crate::i18n::t("Importa preset esterno…", "Import external preset…"),
+                                t("Importa preset esterno…", "Import external preset…"),
                             ),
-                            (Cmd::ResetAll, crate::i18n::t("Ripristina tutto", "Reset all")),
+                            (Cmd::ResetAll, t("Ripristina tutto", "Reset all")),
                         ] {
                             if cmd == Cmd::ResetAll {
                                 ui.separator();
@@ -148,7 +160,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     let k = ui
                         .add(
                             egui::Button::new(
-                                RichText::new(crate::i18n::t("⌕  Comandi   Ctrl K", "⌕  Commands   Ctrl K"))
+                                RichText::new(t("⌕  Comandi   Ctrl K", "⌕  Commands   Ctrl K"))
                                     .size(12.0)
                                     .color(theme::TEXT_MUTED),
                             )
@@ -156,7 +168,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                             .min_size(Vec2::new(0.0, 34.0))
                             .corner_radius(8),
                         )
-                        .on_hover_text(crate::i18n::t(
+                        .on_hover_text(t(
                             "Cerca ed esegui qualsiasi comando, effetto o algoritmo",
                             "Search and run any command, effect or algorithm",
                         ));
@@ -165,13 +177,13 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     }
                     let redo = ui
                         .add_enabled(app.history.can_redo(), icon_button("↷"))
-                        .on_hover_text(crate::i18n::t("Ripeti (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)"));
+                        .on_hover_text(t("Ripeti (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)"));
                     if redo.clicked() {
                         app.redo();
                     }
                     let undo = ui
                         .add_enabled(app.history.can_undo(), icon_button("↶"))
-                        .on_hover_text(crate::i18n::t("Annulla (Ctrl+Z)", "Undo (Ctrl+Z)"));
+                        .on_hover_text(t("Annulla (Ctrl+Z)", "Undo (Ctrl+Z)"));
                     if undo.clicked() {
                         app.undo();
                     }
@@ -188,13 +200,7 @@ fn icon_button(glyph: &str) -> egui::Button<'_> {
         .corner_radius(8)
 }
 
-fn mode_button(
-    ui: &mut egui::Ui,
-    mode: &mut u8,
-    v: u8,
-    label: &str,
-    enabled: bool,
-) -> egui::Response {
+fn mode_button(ui: &mut egui::Ui, mode: &mut u8, v: u8, label: &str) -> egui::Response {
     let on = *mode == v;
     let b = egui::Button::new(RichText::new(label).color(if on {
         theme::TEXT
@@ -209,7 +215,7 @@ fn mode_button(
     .stroke(Stroke::NONE)
     .corner_radius(6)
     .min_size(Vec2::new(76.0, 26.0));
-    let r = ui.add_enabled(enabled, b);
+    let r = ui.add(b);
     if r.clicked() {
         *mode = v;
     }
@@ -232,23 +238,17 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
             );
             ui.spacing_mut().item_spacing.y = 4.0;
             let tools = [
-                (Tool::Dither, "▚", "Dither", true),
-                (Tool::Ascii, "A#", "ASCII", true),
-                (Tool::Shapes, "◆", crate::i18n::t("Forme", "Shapes"), true),
-                (
-                    Tool::Woodcut,
-                    "≋",
-                    crate::i18n::t("Incisione", "Woodcut"),
-                    true,
-                ),
-                (Tool::Light, "✷", crate::i18n::t("Luce", "Light"), true),
+                (Tool::Dither, "▚", "Dither"),
+                (Tool::Ascii, "A#", "ASCII"),
+                (Tool::Shapes, "◆", t("Forme", "Shapes")),
+                (Tool::Woodcut, "≋", t("Incisione", "Woodcut")),
+                (Tool::Light, "✷", t("Luce", "Light")),
             ];
-            for (t, glyph, label, enabled) in tools {
+            for (tool, glyph, label) in tools {
                 let r = rail_button(
                     ui,
                     app,
-                    app.tool() == t,
-                    enabled,
+                    app.tool() == tool,
                     |p, rect, col| {
                         p.text(
                             rect.center_top() + Vec2::new(0.0, 18.0),
@@ -261,13 +261,7 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                     label,
                 );
                 if r.clicked() {
-                    app.set_tool(t);
-                }
-                if !enabled {
-                    r.on_hover_text(crate::i18n::t(
-                        "In arrivo con il passo 4",
-                        "Coming in step 4",
-                    ));
+                    app.set_tool(tool);
                 }
             }
             let pal: Vec<Color32> = app
@@ -286,16 +280,13 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                         .stroke(Stroke::NONE)
                         .min_size(Vec2::new(52.0, 40.0)),
                 );
-                if r.on_hover_text(crate::i18n::t("Impostazioni", "Settings"))
-                    .clicked()
-                {
+                if r.on_hover_text(t("Impostazioni", "Settings")).clicked() {
                     app.show_settings = true;
                 }
                 let r = rail_button(
                     ui,
                     app,
                     false,
-                    true,
                     |p, rect, col| {
                         p.text(
                             rect.center_top() + Vec2::new(0.0, 18.0),
@@ -307,7 +298,7 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                     },
                     "Batch",
                 );
-                if r.on_hover_text(crate::i18n::t("Elabora una cartella", "Process a folder"))
+                if r.on_hover_text(t("Elabora una cartella", "Process a folder"))
                     .clicked()
                 {
                     app.show_dialog = true;
@@ -317,7 +308,6 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                     ui,
                     app,
                     false,
-                    true,
                     |p, rect, _| {
                         let o = rect.center_top() + Vec2::new(-8.0, 10.0);
                         for (i, c) in pal.iter().enumerate() {
@@ -331,11 +321,8 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                     },
                     "Palette",
                 );
-                if r.on_hover_text(crate::i18n::t(
-                    "Editor e libreria palette",
-                    "Palette editor and library",
-                ))
-                .clicked()
+                if r.on_hover_text(t("Editor e libreria palette", "Palette editor and library"))
+                    .clicked()
                 {
                     app.palette_editor = Some(crate::palette_editor::PaletteEditor::new(
                         &app.settings.palette,
@@ -343,7 +330,7 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new(crate::i18n::t("UTILITÀ", "UTILITIES"))
+                    RichText::new(t("UTILITÀ", "UTILITIES"))
                         .size(8.0)
                         .color(theme::TEXT_FAINT)
                         .extra_letter_spacing(0.6),
@@ -362,22 +349,12 @@ fn rail_button(
     ui: &mut egui::Ui,
     app: &App,
     on: bool,
-    enabled: bool,
     icon: impl FnOnce(&egui::Painter, egui::Rect, Color32),
     label: &str,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(52.0, 54.0),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 54.0), Sense::click());
     let p = ui.painter();
-    let fg = if !enabled {
-        Color32::from_rgb(0x5A, 0x57, 0x66)
-    } else if on {
+    let fg = if on {
         app.accent.text
     } else if resp.hovered() {
         theme::TEXT
@@ -386,7 +363,7 @@ fn rail_button(
     };
     if on {
         p.rect_filled(rect, 10.0, app.accent.soft);
-    } else if enabled && resp.hovered() {
+    } else if resp.hovered() {
         p.rect_filled(rect, 10.0, theme::CONTROL);
     }
     icon(p, rect, fg);
@@ -397,11 +374,7 @@ fn rail_button(
         egui::FontId::proportional(10.0),
         fg,
     );
-    if enabled {
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        resp
-    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn footer(app: &mut App, ui: &mut egui::Ui) {
@@ -419,8 +392,9 @@ pub fn footer(app: &mut App, ui: &mut egui::Ui) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     ui.label(small(
-                        crate::i18n::t(
-                            "Doppio clic su uno slider: predefinito · Spazio: originale · Ctrl+K: comandi",
+                        t(
+                            "Doppio clic su uno slider: predefinito · Spazio: originale · \
+                                    Ctrl+K: comandi",
                             "Double-click a slider: default · Space: original · Ctrl+K: commands",
                         )
                         .into(),

@@ -1,5 +1,6 @@
 //! Opening images, videos and blank canvases.
 
+use crate::i18n::t;
 use crate::video_io;
 use crate::{App, Source};
 use dither_core::compat;
@@ -40,10 +41,10 @@ impl App {
     pub fn open_image(&mut self, ctx: &egui::Context) {
         let mut dialog = rfd::FileDialog::new()
             .add_filter(
-                crate::i18n::t("Immagini e video", "Images and videos"),
+                t("Immagini e video", "Images and videos"),
                 &[io::IMAGE_EXTS, video_io::VIDEO_EXTS].concat(),
             )
-            .add_filter(crate::i18n::t("Immagini", "Images"), io::IMAGE_EXTS)
+            .add_filter(t("Immagini", "Images"), io::IMAGE_EXTS)
             .add_filter("Video", video_io::VIDEO_EXTS);
         if let Some(dir) = &self.prefs.last_open_dir {
             dialog = dialog.set_directory(dir);

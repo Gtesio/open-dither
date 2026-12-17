@@ -2,6 +2,7 @@
 
 use crate::catalog;
 use crate::effects_ui;
+use crate::i18n::t;
 use crate::theme;
 use crate::widgets::{self, slider_f32, slider_u32};
 use crate::{ui_tools, App, Tool};
@@ -33,27 +34,7 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            let (title, sub) = match app.tool() {
-                                Tool::Dither => (
-                                    "Dithering",
-                                    crate::i18n::t("Algoritmo, palette ed effetti. Tutto si aggiorna dal vivo.", "Algorithm, palette and effects. Everything updates live."),
-                                ),
-                                Tool::Ascii => {
-                                    ("ASCII", crate::i18n::t("L'immagine diventa testo: un carattere per cella.", "The image becomes text: one character per cell."))
-                                }
-                                Tool::Shapes => (
-                                    crate::i18n::t("Forme", "Shapes"),
-                                    crate::i18n::t("Una forma per cella, scelta in base alla luminosità.", "One shape per cell, chosen by brightness."),
-                                ),
-                                Tool::Woodcut => (
-                                    crate::i18n::t("Incisione", "Woodcut"),
-                                    crate::i18n::t("Stili da xilografia medievale: linee e neri pieni.", "Medieval woodcut styles: lines and solid blacks."),
-                                ),
-                                Tool::Light => (
-                                    crate::i18n::t("Luce", "Light"),
-                                    crate::i18n::t("Lens flare, cielo, aurora e particelle sopra o dentro l'immagine.", "Lens flare, sky, aurora and particles over or inside the image."),
-                                ),
-                            };
+                            let (title, sub) = tool_title(app.tool());
                             ui.label(
                                 RichText::new(title)
                                     .family(theme::display())
@@ -99,9 +80,9 @@ fn algorithm(app: &mut App, ui: &mut egui::Ui) {
     let reset = widgets::section_ex(
         ui,
         "sec-alg",
-        crate::i18n::t("Algoritmo", "Algorithm"),
+        t("Algoritmo", "Algorithm"),
         if modified {
-            crate::i18n::t("modificato", "modified")
+            t("modificato", "modified")
         } else {
             cur_label
         },
@@ -112,7 +93,7 @@ fn algorithm(app: &mut App, ui: &mut egui::Ui) {
             effects_ui::algorithm_params(ui, &mut app.settings.algorithm);
             slider_u32(
                 ui,
-                crate::i18n::t("Scala pixel", "Pixel scale"),
+                t("Scala pixel", "Pixel scale"),
                 &mut app.settings.scale,
                 1..=32,
                 1,
@@ -140,7 +121,7 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
         |ui| {
             if !uses_palette {
                 ui.label(
-                    RichText::new(crate::i18n::t(
+                    RichText::new(t(
                         "L'algoritmo scelto non usa la palette.",
                         "The chosen algorithm doesn't use the palette.",
                     ))
@@ -163,10 +144,7 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                         for cat in app.library.categories() {
                             widgets::overline(ui, &cat);
                             for p in app.library.palettes.iter().filter(|p| {
-                                p.category
-                                    .as_deref()
-                                    .unwrap_or(crate::i18n::t("Altro", "Other"))
-                                    == cat
+                                p.category.as_deref().unwrap_or(t("Altro", "Other")) == cat
                             }) {
                                 let r = ui.horizontal(|ui| {
                                     widgets::swatches(ui, &p.colors[..p.colors.len().min(8)], 10.0);
@@ -244,11 +222,8 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                     .add_enabled(
                         has,
                         egui::Button::new(
-                            RichText::new(crate::i18n::t(
-                                "Estrai dall'immagine",
-                                "Extract from image",
-                            ))
-                            .size(12.0),
+                            RichText::new(t("Estrai dall'immagine", "Extract from image"))
+                                .size(12.0),
                         )
                         .min_size(full),
                     )
@@ -259,19 +234,17 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 cols[1].add(
                     egui::DragValue::new(&mut app.extract_count)
                         .range(2..=32)
-                        .suffix(crate::i18n::t(" colori", " colours")),
+                        .suffix(t(" colori", " colours")),
                 );
             });
             ui.columns(2, |cols| {
                 let full = Vec2::new(cols[0].available_width(), 30.0);
                 if cols[0]
                     .add(
-                        egui::Button::new(
-                            RichText::new(crate::i18n::t("Importa…", "Import…")).size(12.0),
-                        )
-                        .min_size(full),
+                        egui::Button::new(RichText::new(t("Importa…", "Import…")).size(12.0))
+                            .min_size(full),
                     )
-                    .on_hover_text(crate::i18n::t(
+                    .on_hover_text(t(
                         "Aggiungi file JSON alla libreria",
                         "Add JSON files to the library",
                     ))
@@ -281,10 +254,8 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if cols[1]
                     .add(
-                        egui::Button::new(
-                            RichText::new(crate::i18n::t("Esporta…", "Export…")).size(12.0),
-                        )
-                        .min_size(full),
+                        egui::Button::new(RichText::new(t("Esporta…", "Export…")).size(12.0))
+                            .min_size(full),
                     )
                     .clicked()
                 {
@@ -292,15 +263,12 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             if app.settings.palette.category.as_deref() == Some("Extracted")
-                && widgets::secondary(
-                    ui,
-                    crate::i18n::t("Salva nella libreria", "Save to the library"),
-                )
-                .clicked()
+                && widgets::secondary(ui, t("Salva nella libreria", "Save to the library"))
+                    .clicked()
             {
                 let mut p = app.settings.palette.clone();
                 p.name = format!("{} {}", app.base_name(), p.colors.len());
-                p.category = Some(crate::i18n::t("Le mie palette", "My palettes").into());
+                p.category = Some(t("Le mie palette", "My palettes").into());
                 app.status = match app.library.add(p.clone()) {
                     Ok(()) => crate::trf!(
                         "«{}» salvata nella libreria",
@@ -313,8 +281,7 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(crate::i18n::t("Confronto colori", "Colour comparison"))
-                        .color(theme::TEXT_2),
+                    RichText::new(t("Confronto colori", "Colour comparison")).color(theme::TEXT_2),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     widgets::segmented(
@@ -355,14 +322,14 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
     .filter(|b| **b)
     .count();
     let summary = if modified == 0 {
-        crate::i18n::t("nessuna modifica", "no changes").to_string()
+        t("nessuna modifica", "no changes").to_string()
     } else {
         crate::trf!("{modified} modificate", "{modified} changed")
     };
     let reset = widgets::section_ex(
         ui,
         "sec-adj",
-        crate::i18n::t("Regolazioni immagine", "Image adjustments"),
+        t("Regolazioni immagine", "Image adjustments"),
         &summary,
         modified > 0,
         false,
@@ -371,7 +338,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             let signed = |v: f32| format!("{v:+.2}");
             slider_f32(
                 ui,
-                crate::i18n::t("Luminosità", "Brightness"),
+                t("Luminosità", "Brightness"),
                 &mut a.brightness,
                 -1.0..=1.0,
                 0.0,
@@ -379,7 +346,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Esposizione", "Exposure"),
+                t("Esposizione", "Exposure"),
                 &mut a.exposure,
                 0.0..=3.0,
                 1.0,
@@ -387,7 +354,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Contrasto", "Contrast"),
+                t("Contrasto", "Contrast"),
                 &mut a.contrast,
                 -1.0..=1.0,
                 0.0,
@@ -398,7 +365,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             });
             slider_f32(
                 ui,
-                crate::i18n::t("Saturazione", "Saturation"),
+                t("Saturazione", "Saturation"),
                 &mut a.saturation,
                 -1.0..=1.0,
                 0.0,
@@ -406,7 +373,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Luci", "Highlights"),
+                t("Luci", "Highlights"),
                 &mut a.highlights,
                 -1.0..=1.0,
                 0.0,
@@ -414,7 +381,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Tonalità", "Hue"),
+                t("Tonalità", "Hue"),
                 &mut a.hue,
                 -180.0..=180.0,
                 0.0,
@@ -422,33 +389,28 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Riduzione rumore", "Noise reduction"),
+                t("Riduzione rumore", "Noise reduction"),
                 &mut a.denoise,
                 0.0..=1.0,
                 0.0,
                 |v| format!("{:.0}%", v * 100.0),
             );
-            slider_u32(
-                ui,
-                crate::i18n::t("Sfocatura", "Blur"),
-                &mut a.blur,
-                0..=20,
-                0,
-                |v| v.to_string(),
-            );
+            slider_u32(ui, t("Sfocatura", "Blur"), &mut a.blur, 0..=20, 0, |v| {
+                v.to_string()
+            });
             slider_f32(
                 ui,
-                crate::i18n::t("Nitidezza", "Sharpen"),
+                t("Nitidezza", "Sharpen"),
                 &mut a.sharpen,
                 0.0..=3.0,
                 0.0,
                 |v| format!("{v:.1}"),
             );
-            widgets::overline(ui, crate::i18n::t("Livelli e curva", "Levels and curve"));
+            widgets::overline(ui, t("Livelli e curva", "Levels and curve"));
             let pct = |v: f32| format!("{:.0}%", v * 100.0);
             slider_f32(
                 ui,
-                crate::i18n::t("Punto del nero", "Black point"),
+                t("Punto del nero", "Black point"),
                 &mut a.black,
                 0.0..=1.0,
                 0.0,
@@ -456,7 +418,7 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
             );
             slider_f32(
                 ui,
-                crate::i18n::t("Punto del bianco", "White point"),
+                t("Punto del bianco", "White point"),
                 &mut a.white,
                 0.0..=1.0,
                 1.0,
@@ -468,9 +430,9 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
                 .add(
                     egui::Button::new(
                         RichText::new(if inv {
-                            crate::i18n::t("Inverti ✓", "Invert ✓")
+                            t("Inverti ✓", "Invert ✓")
                         } else {
-                            crate::i18n::t("Inverti", "Invert")
+                            t("Inverti", "Invert")
                         })
                         .size(12.0),
                     )
@@ -501,8 +463,8 @@ fn light(app: &mut App, ui: &mut egui::Ui) {
     widgets::section(
         ui,
         "sec-canvas",
-        crate::i18n::t("Nuova tela", "New canvas"),
-        crate::i18n::t("senza foto", "no photo"),
+        t("Nuova tela", "New canvas"),
+        t("senza foto", "no photo"),
         false,
         |ui| {
             create = crate::ui_light::canvas_picker(ui);
@@ -520,7 +482,7 @@ fn effects(app: &mut App, ui: &mut egui::Ui) {
     widgets::section(
         ui,
         "sec-fx",
-        crate::i18n::t("Effetti", "Effects"),
+        t("Effetti", "Effects"),
         &crate::trf!("{active} attivi", "{active} on"),
         true,
         |ui| {
@@ -532,4 +494,45 @@ fn effects(app: &mut App, ui: &mut egui::Ui) {
             );
         },
     );
+}
+
+/// Inspector heading and subtitle of a tool.
+fn tool_title(tool: Tool) -> (&'static str, &'static str) {
+    match tool {
+        Tool::Dither => (
+            "Dithering",
+            t(
+                "Algoritmo, palette ed effetti. Tutto si aggiorna dal vivo.",
+                "Algorithm, palette and effects. Everything updates live.",
+            ),
+        ),
+        Tool::Ascii => (
+            "ASCII",
+            t(
+                "L'immagine diventa testo: un carattere per cella.",
+                "The image becomes text: one character per cell.",
+            ),
+        ),
+        Tool::Shapes => (
+            t("Forme", "Shapes"),
+            t(
+                "Una forma per cella, scelta in base alla luminosità.",
+                "One shape per cell, chosen by brightness.",
+            ),
+        ),
+        Tool::Woodcut => (
+            t("Incisione", "Woodcut"),
+            t(
+                "Stili da xilografia medievale: linee e neri pieni.",
+                "Medieval woodcut styles: lines and solid blacks.",
+            ),
+        ),
+        Tool::Light => (
+            t("Luce", "Light"),
+            t(
+                "Lens flare, cielo, aurora e particelle sopra o dentro l'immagine.",
+                "Lens flare, sky, aurora and particles over or inside the image.",
+            ),
+        ),
+    }
 }

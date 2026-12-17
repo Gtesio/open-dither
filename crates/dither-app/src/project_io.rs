@@ -1,5 +1,6 @@
 //! Project files (`.dforge`) and import of presets and projects from other apps.
 
+use crate::i18n::t;
 use crate::{logging, App};
 use dither_core::compat::{self, Imported, PRESET_EXT, PROJECT_EXT};
 use dither_core::preset::Preset;
@@ -175,12 +176,12 @@ impl App {
     pub fn import_external_dialog(&mut self, ctx: &egui::Context) {
         let mut d = rfd::FileDialog::new()
             .add_filter(
-                crate::i18n::t("Preset e progetti", "Presets and projects"),
+                t("Preset e progetti", "Presets and projects"),
                 &[PRESET_EXT, PROJECT_EXT, "json"],
             )
             .add_filter("Preset", &[PRESET_EXT])
             .add_filter(
-                crate::i18n::t("Progetti (archivio zip)", "Projects (zip archive)"),
+                t("Progetti (archivio zip)", "Projects (zip archive)"),
                 &[PROJECT_EXT],
             );
         if let Some(dir) = &self.prefs.last_open_dir {
@@ -324,7 +325,7 @@ fn unpack_project(path: &Path) -> Result<(String, PathBuf), String> {
         }
     }
     json.map(|j| (j, root)).ok_or_else(|| {
-        crate::i18n::t(
+        t(
             "project.json mancante nell'archivio",
             "project.json missing from the archive",
         )

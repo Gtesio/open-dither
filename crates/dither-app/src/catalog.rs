@@ -2,6 +2,7 @@
 //! entry is a ready-to-use `Algorithm`; picking keeps the user's parameters where the
 //! family has the same ones (e.g. strength, cell size).
 
+use crate::i18n::t;
 use dither_core::dither::diffusion::ModShape;
 use dither_core::dither::screen::TilePattern;
 use dither_core::dither::{DotShape, Kernel, Matrix, ModulationMode, WoodcutStyle};
@@ -30,13 +31,13 @@ impl Fam {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Fam::Diffusion => crate::i18n::t("Diffusione", "Diffusion"),
-            Fam::Ordered => crate::i18n::t("Ordinato", "Ordered"),
+            Fam::Diffusion => t("Diffusione", "Diffusion"),
+            Fam::Ordered => t("Ordinato", "Ordered"),
             Fam::Pattern => "Pattern",
             Fam::Halftone => "Halftone",
-            Fam::Lines => crate::i18n::t("Linee", "Lines"),
-            Fam::Woodcut => crate::i18n::t("Incisione", "Woodcut"),
-            Fam::Special => crate::i18n::t("Speciali", "Special"),
+            Fam::Lines => t("Linee", "Lines"),
+            Fam::Woodcut => t("Incisione", "Woodcut"),
+            Fam::Special => t("Speciali", "Special"),
         }
     }
 }
@@ -49,7 +50,7 @@ pub struct Entry {
 
 pub fn kernel_label(k: Kernel) -> &'static str {
     match k {
-        Kernel::TwoRowSierra => crate::i18n::t("Sierra a due righe", "Two-row Sierra"),
+        Kernel::TwoRowSierra => t("Sierra a due righe", "Two-row Sierra"),
         other => other.label(),
     }
 }
@@ -58,10 +59,8 @@ pub fn matrix_label(m: Matrix) -> &'static str {
     match m {
         Matrix::ClusterDot4 => "Cluster dot 4",
         Matrix::ClusterDot8 => "Cluster dot 8",
-        Matrix::InterleavedGradient => {
-            crate::i18n::t("Gradiente interlacciato", "Interleaved gradient")
-        }
-        Matrix::WhiteNoise => crate::i18n::t("Rumore bianco", "White noise"),
+        Matrix::InterleavedGradient => t("Gradiente interlacciato", "Interleaved gradient"),
+        Matrix::WhiteNoise => t("Rumore bianco", "White noise"),
         other => other.label(),
     }
 }
@@ -69,20 +68,20 @@ pub fn matrix_label(m: Matrix) -> &'static str {
 fn shape_label(s: DotShape, cmyk: bool) -> &'static str {
     match (cmyk, s) {
         (true, _) => "CMYK",
-        (_, DotShape::Round) => crate::i18n::t("Punti tondi", "Round dots"),
-        (_, DotShape::Square) => crate::i18n::t("Punti quadrati", "Square dots"),
-        (_, DotShape::Diamond) => crate::i18n::t("Rombi", "Diamonds"),
-        (_, DotShape::Line) => crate::i18n::t("Linee", "Lines"),
+        (_, DotShape::Round) => t("Punti tondi", "Round dots"),
+        (_, DotShape::Square) => t("Punti quadrati", "Square dots"),
+        (_, DotShape::Diamond) => t("Rombi", "Diamonds"),
+        (_, DotShape::Line) => t("Linee", "Lines"),
     }
 }
 
 pub fn woodcut_label(s: WoodcutStyle) -> &'static str {
     match s {
-        WoodcutStyle::Block => crate::i18n::t("Blocco", "Block"),
-        WoodcutStyle::Contour => crate::i18n::t("Curve di livello", "Contour lines"),
-        WoodcutStyle::Crosshatch => crate::i18n::t("Tratteggio incrociato", "Crosshatch"),
-        WoodcutStyle::Outline => crate::i18n::t("Contorni", "Outline"),
-        WoodcutStyle::Parallel => crate::i18n::t("Linee parallele", "Parallel lines"),
+        WoodcutStyle::Block => t("Blocco", "Block"),
+        WoodcutStyle::Contour => t("Curve di livello", "Contour lines"),
+        WoodcutStyle::Crosshatch => t("Tratteggio incrociato", "Crosshatch"),
+        WoodcutStyle::Outline => t("Contorni", "Outline"),
+        WoodcutStyle::Parallel => t("Linee parallele", "Parallel lines"),
     }
 }
 
@@ -122,12 +121,12 @@ pub fn entries() -> Vec<Entry> {
     }
     v.push(Entry {
         fam: Fam::Diffusion,
-        label: crate::i18n::t("Riemersma (curva di Hilbert)", "Riemersma (Hilbert curve)"),
+        label: t("Riemersma (curva di Hilbert)", "Riemersma (Hilbert curve)"),
         algorithm: Algorithm::Riemersma { strength: 1.0 },
     });
     v.push(Entry {
         fam: Fam::Diffusion,
-        label: crate::i18n::t(
+        label: t(
             "Ostromoukhov (coefficienti variabili)",
             "Ostromoukhov (variable coefficients)",
         ),
@@ -143,15 +142,15 @@ pub fn entries() -> Vec<Entry> {
     let fs = Kernel::FloydSteinberg;
     for (label, a) in [
         (
-            crate::i18n::t("Diffusione modulata X", "Modulated diffusion X"),
+            t("Diffusione modulata X", "Modulated diffusion X"),
             md(fs, ModShape::Sine, 16.0, 0.0, 5.0),
         ),
         (
-            crate::i18n::t("Diffusione modulata Y", "Modulated diffusion Y"),
+            t("Diffusione modulata Y", "Modulated diffusion Y"),
             md(fs, ModShape::Sine, 16.0, 90.0, 5.0),
         ),
         (
-            crate::i18n::t(
+            t(
                 "Diffusione modulata ad anelli",
                 "Modulated diffusion, rings",
             ),
@@ -165,16 +164,10 @@ pub fn entries() -> Vec<Entry> {
         });
     }
     for (label, k) in [
+        (t("Stucki a linee", "Stucki lines"), Kernel::Stucki),
+        (t("Floyd–Steinberg a linee", "Floyd–Steinberg lines"), fs),
         (
-            crate::i18n::t("Stucki a linee", "Stucki lines"),
-            Kernel::Stucki,
-        ),
-        (
-            crate::i18n::t("Floyd–Steinberg a linee", "Floyd–Steinberg lines"),
-            fs,
-        ),
-        (
-            crate::i18n::t("Jarvis a linee", "Jarvis lines"),
+            t("Jarvis a linee", "Jarvis lines"),
             Kernel::JarvisJudiceNinke,
         ),
     ] {
@@ -186,7 +179,7 @@ pub fn entries() -> Vec<Entry> {
     }
     v.push(Entry {
         fam: Fam::Special,
-        label: crate::i18n::t("Onde (wave dither)", "Waves (wave dither)"),
+        label: t("Onde (wave dither)", "Waves (wave dither)"),
         algorithm: Algorithm::Wave {
             matrix: Matrix::Bayer8,
             amplitude: 8.0,
@@ -197,7 +190,7 @@ pub fn entries() -> Vec<Entry> {
     });
     v.push(Entry {
         fam: Fam::Lines,
-        label: crate::i18n::t("Atkinson a linee", "Atkinson lines"),
+        label: t("Atkinson a linee", "Atkinson lines"),
         algorithm: Algorithm::AtkinsonLines {
             strength: 3.0,
             bias: 6.0,
@@ -206,7 +199,7 @@ pub fn entries() -> Vec<Entry> {
     });
     v.push(Entry {
         fam: Fam::Pattern,
-        label: crate::i18n::t("Alveare", "Beehive"),
+        label: t("Alveare", "Beehive"),
         algorithm: Algorithm::Beehive {
             cell: 8.0,
             spread: 160.0,
@@ -256,11 +249,11 @@ pub fn entries() -> Vec<Entry> {
     for (mode, label) in [
         (
             ModulationMode::Thickness,
-            crate::i18n::t("Modulazione spessore", "Thickness modulation"),
+            t("Modulazione spessore", "Thickness modulation"),
         ),
         (
             ModulationMode::Wave,
-            crate::i18n::t("Modulazione onda", "Wave modulation"),
+            t("Modulazione onda", "Wave modulation"),
         ),
     ] {
         v.push(Entry {
@@ -284,7 +277,7 @@ pub fn entries() -> Vec<Entry> {
     }
     v.push(Entry {
         fam: Fam::Special,
-        label: crate::i18n::t("Soglia", "Threshold"),
+        label: t("Soglia", "Threshold"),
         algorithm: Algorithm::Threshold,
     });
     v
@@ -296,29 +289,26 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
         Algorithm::ErrorDiffusion { kernel, .. } => (Fam::Diffusion, kernel_label(*kernel)),
         Algorithm::Ordered { matrix, .. } => (Fam::Ordered, matrix_label(*matrix)),
         Algorithm::Beehive { lines, .. } if *lines > 0.0 => (Fam::Pattern, "Bitmap glitch"),
-        Algorithm::Beehive { .. } => (Fam::Pattern, crate::i18n::t("Alveare", "Beehive")),
+        Algorithm::Beehive { .. } => (Fam::Pattern, t("Alveare", "Beehive")),
         Algorithm::Tile { pattern, .. } => (Fam::Pattern, tile_label(*pattern)),
         Algorithm::Riemersma { .. } => (
             Fam::Diffusion,
-            crate::i18n::t("Riemersma (curva di Hilbert)", "Riemersma (Hilbert curve)"),
+            t("Riemersma (curva di Hilbert)", "Riemersma (Hilbert curve)"),
         ),
         Algorithm::Ostromoukhov { .. } => (
             Fam::Diffusion,
-            crate::i18n::t(
+            t(
                 "Ostromoukhov (coefficienti variabili)",
                 "Ostromoukhov (variable coefficients)",
             ),
         ),
-        Algorithm::AtkinsonLines { .. } => (
-            Fam::Lines,
-            crate::i18n::t("Atkinson a linee", "Atkinson lines"),
-        ),
+        Algorithm::AtkinsonLines { .. } => (Fam::Lines, t("Atkinson a linee", "Atkinson lines")),
         Algorithm::ModulatedDiffusion { kernel, shape, .. } if *shape == ModShape::Lines => (
             Fam::Lines,
             match kernel {
-                Kernel::Stucki => crate::i18n::t("Stucki a linee", "Stucki lines"),
-                Kernel::JarvisJudiceNinke => crate::i18n::t("Jarvis a linee", "Jarvis lines"),
-                _ => crate::i18n::t("Floyd–Steinberg a linee", "Floyd–Steinberg lines"),
+                Kernel::Stucki => t("Stucki a linee", "Stucki lines"),
+                Kernel::JarvisJudiceNinke => t("Jarvis a linee", "Jarvis lines"),
+                _ => t("Floyd–Steinberg a linee", "Floyd–Steinberg lines"),
             },
         ),
         Algorithm::ModulatedDiffusion {
@@ -326,7 +316,7 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
             ..
         } => (
             Fam::Diffusion,
-            crate::i18n::t(
+            t(
                 "Diffusione modulata ad anelli",
                 "Modulated diffusion, rings",
             ),
@@ -334,15 +324,12 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
         Algorithm::ModulatedDiffusion { angle, .. } => (
             Fam::Diffusion,
             if (angle.rem_euclid(180.0) - 90.0).abs() < 45.0 {
-                crate::i18n::t("Diffusione modulata Y", "Modulated diffusion Y")
+                t("Diffusione modulata Y", "Modulated diffusion Y")
             } else {
-                crate::i18n::t("Diffusione modulata X", "Modulated diffusion X")
+                t("Diffusione modulata X", "Modulated diffusion X")
             },
         ),
-        Algorithm::Wave { .. } => (
-            Fam::Special,
-            crate::i18n::t("Onde (wave dither)", "Waves (wave dither)"),
-        ),
+        Algorithm::Wave { .. } => (Fam::Special, t("Onde (wave dither)", "Waves (wave dither)")),
         Algorithm::Halftone { shape, .. } => (Fam::Halftone, shape_label(*shape, false)),
         Algorithm::CmykHalftone { .. } => (Fam::Halftone, "CMYK"),
         Algorithm::Modulation {
@@ -350,13 +337,10 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
             ..
         } => (
             Fam::Lines,
-            crate::i18n::t("Modulazione spessore", "Thickness modulation"),
+            t("Modulazione spessore", "Thickness modulation"),
         ),
-        Algorithm::Modulation { .. } => (
-            Fam::Lines,
-            crate::i18n::t("Modulazione onda", "Wave modulation"),
-        ),
-        Algorithm::Threshold => (Fam::Special, crate::i18n::t("Soglia", "Threshold")),
+        Algorithm::Modulation { .. } => (Fam::Lines, t("Modulazione onda", "Wave modulation")),
+        Algorithm::Threshold => (Fam::Special, t("Soglia", "Threshold")),
         Algorithm::Woodcut { style, .. } => (Fam::Woodcut, woodcut_label(*style)),
     }
 }
@@ -364,14 +348,14 @@ pub fn identify(a: &Algorithm) -> (Fam, &'static str) {
 /// Switch to `target`, carrying over parameters the two share.
 pub fn tile_label(p: TilePattern) -> &'static str {
     match p {
-        TilePattern::Bricks => crate::i18n::t("Mattoni", "Bricks"),
-        TilePattern::Diamonds => crate::i18n::t("Rombi", "Diamonds"),
-        TilePattern::Crosses => crate::i18n::t("Croci", "Crosses"),
-        TilePattern::Waves => crate::i18n::t("Onde", "Waves"),
-        TilePattern::Checker => crate::i18n::t("Scacchiera", "Checker"),
-        TilePattern::Rings => crate::i18n::t("Anelli", "Rings"),
-        TilePattern::Scales => crate::i18n::t("Squame", "Scales"),
-        TilePattern::Weave => crate::i18n::t("Intreccio", "Weave"),
+        TilePattern::Bricks => t("Mattoni", "Bricks"),
+        TilePattern::Diamonds => t("Rombi", "Diamonds"),
+        TilePattern::Crosses => t("Croci", "Crosses"),
+        TilePattern::Waves => t("Onde", "Waves"),
+        TilePattern::Checker => t("Scacchiera", "Checker"),
+        TilePattern::Rings => t("Anelli", "Rings"),
+        TilePattern::Scales => t("Squame", "Scales"),
+        TilePattern::Weave => t("Intreccio", "Weave"),
     }
 }
 
@@ -448,6 +432,19 @@ pub fn switch(current: &Algorithm, target: &Algorithm) -> Algorithm {
             tint: *tint,
         },
         _ => target.clone(),
+    }
+}
+
+pub fn blend_label(m: dither_core::effects::BlendMode) -> &'static str {
+    use dither_core::effects::BlendMode;
+    match m {
+        BlendMode::Normal => t("Normale", "Normal"),
+        BlendMode::Multiply => t("Moltiplica", "Multiply"),
+        BlendMode::Screen => t("Scherma", "Screen"),
+        BlendMode::Overlay => t("Sovrapponi", "Overlay"),
+        BlendMode::SoftLight => t("Luce soffusa", "Soft light"),
+        BlendMode::Add => t("Aggiungi", "Add"),
+        BlendMode::Color => t("Colore", "Colour"),
     }
 }
 

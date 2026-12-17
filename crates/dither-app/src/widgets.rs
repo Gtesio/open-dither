@@ -1,7 +1,69 @@
 //! Small widgets in the «Forgia» style.
 
+use crate::i18n::t;
 use crate::theme::{self, Accent};
 use eframe::egui::{self, Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, Vec2};
+
+/// Value formatters for sliders.
+pub mod fmt {
+    pub fn pct(v: f32) -> String {
+        format!("{:.0}%", v * 100.0)
+    }
+    pub fn px(v: f32) -> String {
+        format!("{v:.0} px")
+    }
+    pub fn px_u(v: u32) -> String {
+        format!("{v} px")
+    }
+    pub fn deg(v: f32) -> String {
+        format!("{v:.0}°")
+    }
+    pub fn num(v: f32) -> String {
+        format!("{v:.2}")
+    }
+}
+
+/// A label on the left and controls (added right to left) on the right.
+pub fn row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).color(theme::TEXT_2));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
+            .inner
+    })
+    .inner
+}
+
+pub fn check(ui: &mut Ui, label: &str, v: &mut bool) -> bool {
+    row(ui, label, |ui| ui.checkbox(v, "").changed())
+}
+
+/// Random seed with a "New" button.
+pub fn seed(ui: &mut Ui, seed: &mut u32) -> bool {
+    row(ui, t("Seme casuale", "Random seed"), |ui| {
+        let mut c = false;
+        if ui.small_button(t("Nuovo", "New")).clicked() {
+            *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % 100_000;
+            c = true;
+        }
+        c | ui.add(egui::DragValue::new(seed)).changed()
+    })
+}
+
+/// Colour picker for a `#rrggbb` string (`fallback` when it doesn't parse).
+pub fn hex_color(ui: &mut Ui, hex: &mut String, fallback: dither_core::Rgb) -> bool {
+    let c = dither_core::Rgb::from_hex(hex).unwrap_or(fallback);
+    let mut c32 = Color32::from_rgb(c.0, c.1, c.2);
+    let changed = egui::color_picker::color_edit_button_srgba(
+        ui,
+        &mut c32,
+        egui::color_picker::Alpha::Opaque,
+    )
+    .changed();
+    if changed {
+        *hex = dither_core::Rgb(c32.r(), c32.g(), c32.b()).to_hex();
+    }
+    changed
+}
 
 /// Solid accent button (the one primary action on screen).
 pub fn primary(ui: &mut Ui, accent: Accent, text: &str) -> Response {
@@ -338,7 +400,7 @@ fn param_row(
         p.circle_stroke(handle, 10.0, Stroke::new(1.5, accent));
     }
     resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-        .on_hover_text(crate::i18n::t(
+        .on_hover_text(t(
             "Doppio clic: valore predefinito · Maiusc: regolazione fine · frecce: un passo",
             "Double-click: default value · Shift: fine control · arrows: one step",
         ));
@@ -357,11 +419,10 @@ fn param_row(
         .speed(speed)
         .custom_formatter(|n, _| fmt(n))
         .custom_parser(|s| parse_shown(s, lo, hi, fmt));
-    nui.add_sized(nrect.size(), dv)
-        .on_hover_text(crate::i18n::t(
-            "Clic per scrivere un valore, trascina per regolarlo",
-            "Click to type a value, drag to adjust it",
-        ));
+    nui.add_sized(nrect.size(), dv).on_hover_text(t(
+        "Clic per scrivere un valore, trascina per regolarlo",
+        "Click to type a value, drag to adjust it",
+    ));
     if integer {
         *v = v.round();
     }
@@ -441,10 +502,7 @@ pub fn reset_on_double_click<T: PartialEq + Copy>(r: &Response, value: &mut T, d
 
 /// Hover hint shown on every slider that resets on double-click.
 pub fn reset_hint(r: Response) -> Response {
-    r.on_hover_text(crate::i18n::t(
-        "Doppio clic per ripristinare",
-        "Double-click to reset",
-    ))
+    r.on_hover_text(t("Doppio clic per ripristinare", "Double-click to reset"))
 }
 
 /// Collapsible inspector section with a bold title and a muted summary on the right.
@@ -503,7 +561,7 @@ pub fn section_ex(
                         .stroke(Stroke::NONE)
                         .min_size(Vec2::splat(22.0)),
                 )
-                .on_hover_text(crate::i18n::t(
+                .on_hover_text(t(
                     "Riporta la sezione ai valori predefiniti",
                     "Put the section back to its defaults",
                 ));
@@ -684,9 +742,12 @@ pub fn curve_editor(ui: &mut Ui, accent: Accent, curve: &mut Vec<[f32; 2]>) -> b
             Stroke::new(1.5, accent.base),
         );
     }
-    resp.on_hover_text(
-        crate::i18n::t("Clic per aggiungere un punto, trascina per spostarlo, clic destro per toglierlo, doppio clic per ripristinare", "Click to add a point, drag to move it, right-click to remove it, double-click to reset"),
-    );
+    resp.on_hover_text(t(
+        "Clic per aggiungere un punto, trascina per spostarlo, clic \
+                destro per toglierlo, doppio clic per ripristinare",
+        "Click to add a point, drag to move it, right-click to remove \
+                it, double-click to reset",
+    ));
     ui.add_space(4.0);
     changed
 }

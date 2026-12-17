@@ -4,6 +4,7 @@
 //! of `ffmpeg` itself), the folder of the dither-forge executable, then `PATH`.
 //! GIF and PNG-sequence export are written in Rust and need only the decoder.
 
+use crate::i18n::t;
 use dither_core::timeline::Timeline;
 use dither_core::{io, Image, Settings};
 use std::io::{Read, Write};
@@ -133,7 +134,7 @@ pub fn probe(path: &Path) -> Result<VideoInfo, String> {
     let video = streams
         .iter()
         .find(|s| s["codec_type"] == "video")
-        .ok_or(crate::i18n::t("nessuna traccia video", "no video track"))?;
+        .ok_or(t("nessuna traccia video", "no video track"))?;
     let width = video["width"].as_u64().unwrap_or(0) as u32;
     let height = video["height"].as_u64().unwrap_or(0) as u32;
     let fps = video["avg_frame_rate"]
@@ -151,7 +152,7 @@ pub fn probe(path: &Path) -> Result<VideoInfo, String> {
         .filter(|&n| n > 0)
         .unwrap_or_else(|| (duration * fps).round().max(1.0) as u32);
     if width == 0 || height == 0 {
-        return Err(crate::i18n::t("dimensioni del video non valide", "invalid video size").into());
+        return Err(t("dimensioni del video non valide", "invalid video size").into());
     }
     Ok(VideoInfo {
         width,
@@ -199,7 +200,7 @@ pub fn decode_frame(
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Image::from_rgba8(size.0, size.1, &out.stdout[..n])
-        .ok_or_else(|| crate::i18n::t("frame non valido", "invalid frame").into())
+        .ok_or_else(|| t("frame non valido", "invalid frame").into())
 }
 
 /// Frames decoded in a background thread, in order, starting from `first`.
@@ -223,10 +224,10 @@ impl Stream {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| crate::trf!("ffmpeg non trovato ({e})", "ffmpeg not found ({e})"))?;
-        let mut out = child.stdout.take().ok_or(crate::i18n::t(
-            "nessun output da ffmpeg",
-            "no output from ffmpeg",
-        ))?;
+        let mut out = child
+            .stdout
+            .take()
+            .ok_or(t("nessun output da ffmpeg", "no output from ffmpeg"))?;
         let (tx, rx) = sync_channel(buffer.max(1));
         std::thread::Builder::new()
             .name("video-decode".into())
@@ -317,7 +318,7 @@ pub fn export(
                 run_export(&source, &info, &settings, &timeline, &opts, &p)
             }))
             .unwrap_or_else(|_| {
-                Err(crate::i18n::t(
+                Err(t(
                     "l'esportazione si è interrotta (report di crash salvato)",
                     "the export stopped (crash report saved)",
                 )
@@ -415,7 +416,7 @@ fn run_export(
                 child
                     .stdin
                     .take()
-                    .ok_or(crate::i18n::t("ffmpeg senza input", "ffmpeg without input"))?,
+                    .ok_or(t("ffmpeg senza input", "ffmpeg without input"))?,
             );
             let mut child = Some(child);
             Box::new(move |frame, img| {
@@ -434,7 +435,7 @@ fn run_export(
                 }
                 let w = stdin
                     .as_mut()
-                    .ok_or(crate::i18n::t("encoder chiuso", "encoder closed"))?;
+                    .ok_or(t("encoder chiuso", "encoder closed"))?;
                 w.write_all(img.as_rgba8()).map_err(|e| {
                     crate::trf!(
                         "scrittura su ffmpeg non riuscita: {e}",
@@ -466,7 +467,7 @@ fn run_export(
                 let mut f = gif_frame(img);
                 f.delay = delay;
                 enc.as_mut()
-                    .ok_or(crate::i18n::t("encoder chiuso", "encoder closed"))?
+                    .ok_or(t("encoder chiuso", "encoder closed"))?
                     .write_frame(&f)
                     .map_err(|e| e.to_string())
             })
@@ -490,7 +491,7 @@ fn run_export(
     for (i, img) in frames {
         if progress.lock().unwrap().cancel {
             sink(u32::MAX, &img).ok();
-            return Err(crate::i18n::t("esportazione annullata", "export cancelled").into());
+            return Err(t("esportazione annullata", "export cancelled").into());
         }
         let mut out = timeline.process_frame(&img, settings, i);
         if scale > 1 {

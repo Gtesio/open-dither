@@ -1,6 +1,7 @@
 //! Export / batch dialog, settings, palette library and the crash notice.
 
 use crate::batch::{BatchJob, FileState};
+use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
 use crate::{logging, App, DialogTab, ExportFormat, Tool};
@@ -33,7 +34,12 @@ fn import_report(app: &mut App, ctx: &egui::Context) {
         .min_width(420.0)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .show(ctx, |ui| {
-            ui.label(crate::i18n::t("Il file è stato importato. Alcune parti sono state adattate o non sono ancora disponibili:", "The file was imported. Some parts were adapted or aren't available yet:"));
+            ui.label(t(
+                "Il file è stato importato. Alcune parti sono state adattate \
+                    o non sono ancora disponibili:",
+                "The file was imported. Some parts were adapted or aren't \
+                    available yet:",
+            ));
             ui.add_space(4.0);
             for n in &r.notes {
                 ui.label(RichText::new(format!("•  {n}")).color(theme::TEXT_MUTED));
@@ -49,20 +55,39 @@ fn crash_notice(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let mut open = true;
-    egui::Window::new(crate::i18n::t("Dither Forge si è chiuso inaspettatamente", "Dither Forge closed unexpectedly"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .min_width(470.0)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .show(ctx, |ui| {
-            ui.label(crate::i18n::t("L'ultima sessione si è interrotta. È stato salvato un report qui:", "The last session was interrupted. A report was saved here:"));
-            ui.label(RichText::new(report.display().to_string()).monospace());
-            ui.label(crate::i18n::t("Invialo insieme a una breve descrizione di cosa stavi facendo.", "Send it with a short description of what you were doing."));
-            if !app.prefs.logging {
-                ui.label(RichText::new(crate::i18n::t("Suggerimento: attiva il log nelle Impostazioni per avere più dettagli la prossima volta.", "Tip: turn on the log in Settings to get more details next time.")).color(theme::TEXT_MUTED));
-            }
-        });
+    egui::Window::new(t(
+        "Dither Forge si è chiuso inaspettatamente",
+        "Dither Forge closed unexpectedly",
+    ))
+    .open(&mut open)
+    .collapsible(false)
+    .resizable(false)
+    .min_width(470.0)
+    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+    .show(ctx, |ui| {
+        ui.label(t(
+            "L'ultima sessione si è interrotta. È stato salvato un report \
+                    qui:",
+            "The last session was interrupted. A report was saved here:",
+        ));
+        ui.label(RichText::new(report.display().to_string()).monospace());
+        ui.label(t(
+            "Invialo insieme a una breve descrizione di cosa stavi \
+                    facendo.",
+            "Send it with a short description of what you were doing.",
+        ));
+        if !app.prefs.logging {
+            ui.label(
+                RichText::new(t(
+                    "Suggerimento: attiva il log nelle Impostazioni per avere più \
+                        dettagli la prossima volta.",
+                    "Tip: turn on the log in Settings to get more details next \
+                        time.",
+                ))
+                .color(theme::TEXT_MUTED),
+            );
+        }
+    });
     if !open {
         app.crash_notice = None;
     }
@@ -88,7 +113,7 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
                             ui,
                             &mut app.dialog_tab,
                             &[
-                                (DialogTab::Export, crate::i18n::t("Esporta", "Export")),
+                                (DialogTab::Export, t("Esporta", "Export")),
                                 (DialogTab::Batch, "Batch"),
                             ],
                         );
@@ -117,50 +142,43 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-fn formats() -> [(&'static str, &'static str, Option<ExportFormat>); 7] {
+/// Export formats as cards: format, name, description.
+fn formats() -> [(ExportFormat, &'static str, &'static str); 7] {
     [
         (
+            ExportFormat::Png,
             "PNG",
-            crate::i18n::t("Immagine senza perdita", "Lossless image"),
-            Some(ExportFormat::Png),
+            t("Immagine senza perdita", "Lossless image"),
         ),
         (
+            ExportFormat::Jpg,
             "JPG",
-            crate::i18n::t("Immagine compressa", "Compressed image"),
-            Some(ExportFormat::Jpg),
+            t("Immagine compressa", "Compressed image"),
         ),
         (
+            ExportFormat::Svg,
             "SVG",
-            crate::i18n::t("Vettoriale, per stampa", "Vector, for print"),
-            Some(ExportFormat::Svg),
+            t("Vettoriale, per stampa", "Vector, for print"),
         ),
+        (ExportFormat::Mp4, "MP4", t("Video H.264", "H.264 video")),
         (
-            "MP4",
-            crate::i18n::t("Video H.264", "H.264 video"),
-            Some(ExportFormat::Mp4),
-        ),
-        (
+            ExportFormat::Gif,
             "GIF",
-            crate::i18n::t("Animazione in loop", "Looping animation"),
-            Some(ExportFormat::Gif),
+            t("Animazione in loop", "Looping animation"),
         ),
         (
-            crate::i18n::t("Sequenza", "Sequence"),
-            crate::i18n::t("Un PNG per fotogramma", "One PNG per frame"),
-            Some(ExportFormat::Sequence),
+            ExportFormat::Sequence,
+            t("Sequenza", "Sequence"),
+            t("Un PNG per fotogramma", "One PNG per frame"),
         ),
-        (
-            "TXT",
-            crate::i18n::t("Testo ASCII", "ASCII text"),
-            Some(ExportFormat::Txt),
-        ),
+        (ExportFormat::Txt, "TXT", t("Testo ASCII", "ASCII text")),
     ]
 }
 
 fn export_tab(app: &mut App, ui: &mut egui::Ui) {
     let Some(src) = &app.source else {
         egui::Frame::new().inner_margin(24).show(ui, |ui| {
-            ui.label(crate::i18n::t(
+            ui.label(t(
                 "Apri prima un'immagine da esportare.",
                 "Open an image to export first.",
             ));
@@ -168,7 +186,7 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let video = app.view_is_video();
-    let (w, h) = match &app.video {
+    let size = match &app.video {
         Some(v) if video => (v.info.width, v.info.height),
         _ => (src.full.width(), src.full.height()),
     };
@@ -188,182 +206,293 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
         egui::Frame::new().inner_margin(20).show(ui, |ui| {
             ui.set_width(500.0);
             ui.vertical(|ui| {
-            ui.label(RichText::new(crate::i18n::t("Formato", "Format")).family(theme::strong()));
-            egui::Grid::new("fmts").spacing([8.0, 8.0]).show(ui, |ui| {
-                for (i, (name, sub, fmt)) in formats().iter().enumerate() {
-                    let on = *fmt == Some(app.export_format);
-                    let enabled = fmt.is_some_and(available);
-                    let r = ui.add_enabled_ui(enabled, |ui| {
-                        widgets::card(ui, app.accent, on, Vec2::new(156.0, 68.0), |ui, fg| {
-                            ui.vertical(|ui| {
-                                ui.add_space(14.0);
-                                ui.label(RichText::new(*name).family(theme::display()).size(16.0).color(fg));
-                                ui.label(RichText::new(*sub).size(11.0).color(theme::TEXT_MUTED));
-                            });
-                        })
-                    });
-                    let r = r.inner;
-                    if !enabled {
-                        r.clone().on_hover_text(match fmt {
-                            None => crate::i18n::t("Non disponibile", "Not available"),
-                            Some(f) if f.is_video() => crate::i18n::t("Disponibile in modalità Video", "Available in Video mode"),
-                            Some(ExportFormat::Txt) if video => crate::i18n::t("Non disponibile in modalità Video", "Not available in Video mode"),
-                            Some(ExportFormat::Txt) => crate::i18n::t("Disponibile con lo strumento ASCII", "Available with the ASCII tool"),
-                            _ => crate::i18n::t("Non disponibile per ASCII e Forme", "Not available for ASCII and Shapes"),
-                        });
-                    } else if r.clicked() {
-                        app.export_format = fmt.unwrap();
-                    }
-                    if i % 3 == 2 {
-                        ui.end_row();
-                    }
-                }
-            });
-            ui.add_space(10.0);
-            let name = app.export_format.label();
-            ui.label(RichText::new(crate::trf!("Opzioni {name}", "{name} options")).family(theme::strong()));
-            egui::Frame::new()
-                .fill(theme::CONTROL)
-                .stroke(Stroke::new(1.0, theme::BORDER))
-                .corner_radius(10)
-                .inner_margin(14)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    match app.export_format {
-                        ExportFormat::Png | ExportFormat::Jpg => {
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Scala", "Scale"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::segmented(ui, &mut app.export_scale, &[(1, "1×"), (2, "2×"), (4, "4×")]);
-                                });
-                            });
-                        }
-                        ExportFormat::Mp4 => {
-                            let o = &mut app.video_opts;
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Scala", "Scale"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::segmented(ui, &mut app.export_scale, &[(1, "1×"), (2, "2×"), (4, "4×")]);
-                                });
-                            });
-                            widgets::slider_u32(ui, crate::i18n::t("Qualità (CRF, più basso = migliore)", "Quality (CRF, lower = better)"), &mut o.crf, 0..=40, 16, |v| v.to_string());
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Colore pieno (yuv444, pixel più nitidi)", "Full colour (yuv444, sharper pixels)"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::toggle(ui, app.accent, &mut o.full_chroma);
-                                });
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Mantieni l'audio", "Keep the audio"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::toggle(ui, app.accent, &mut o.keep_audio);
-                                });
-                            });
-                            ui.label(RichText::new(crate::i18n::t("Il colore pieno è più fedele ma alcuni lettori non lo supportano.", "Full colour is more faithful but some players don't support it.")).small().color(theme::TEXT_MUTED));
-                        }
-                        ExportFormat::Gif => {
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Scala", "Scale"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::segmented(ui, &mut app.export_scale, &[(1, "1×"), (2, "2×"), (4, "4×")]);
-                                });
-                            });
-                            let mut fps = app.video_opts.gif_fps as f32;
-                            if widgets::slider_f32(ui, crate::i18n::t("Fotogrammi al secondo", "Frames per second"), &mut fps, 2.0..=50.0, 15.0, |v| format!("{v:.0}")) {
-                                app.video_opts.gif_fps = fps.round() as f64;
-                            }
-                            ui.label(RichText::new(crate::i18n::t("Con la palette del dither ogni fotogramma usa i colori esatti, senza perdite.", "With the dither palette every frame uses the exact colours, losslessly.")).small().color(theme::TEXT_MUTED));
-                        }
-                        ExportFormat::Sequence => {
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Scala", "Scale"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::segmented(ui, &mut app.export_scale, &[(1, "1×"), (2, "2×"), (4, "4×")]);
-                                });
-                            });
-                            ui.label(RichText::new(crate::i18n::t("I file sono numerati: nome_00001.png, nome_00002.png…", "Files are numbered: name_00001.png, name_00002.png…")).small().color(theme::TEXT_MUTED));
-                        }
-                        ExportFormat::Txt => {
-                            ui.label(crate::i18n::t("Testo semplice UTF-8, una riga per riga di caratteri.", "Plain UTF-8 text, one line per row of characters."));
-                            ui.label(RichText::new(crate::i18n::t("Usa un font a spaziatura fissa per vederlo allineato.", "Use a monospaced font to see it aligned.")).small().color(theme::TEXT_MUTED));
-                        }
-                        ExportFormat::Svg => {
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Solo il colore più scuro (plotter e ricamo)", "Darkest colour only (plotters and embroidery)"));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    widgets::toggle(ui, app.accent, &mut app.svg_ink_only);
-                                });
-                            });
-                            ui.label(RichText::new(crate::i18n::t("I pixel adiacenti dello stesso colore sono uniti in un unico tracciato.", "Adjacent pixels of the same colour are merged into one path.")).small().color(theme::TEXT_MUTED));
+                format_grid(app, ui, video, available);
+                ui.add_space(10.0);
+                format_options(app, ui);
+                ui.add_space(10.0);
+                ui.label(t("Salva in", "Save to"));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.export_path)
+                            .desired_width(400.0)
+                            .font(egui::TextStyle::Monospace)
+                            .hint_text(t("Scegli un percorso…", "Choose a path…")),
+                    );
+                    if ui.button(t("Sfoglia…", "Browse…")).clicked() {
+                        if let Some(p) = save_dialog(app) {
+                            app.export_path = p.display().to_string();
                         }
                     }
                 });
-            ui.add_space(10.0);
-            ui.label(crate::i18n::t("Salva in", "Save to"));
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut app.export_path).desired_width(400.0).font(egui::TextStyle::Monospace).hint_text(crate::i18n::t("Scegli un percorso…", "Choose a path…")));
-                if ui.button(crate::i18n::t("Sfoglia…", "Browse…")).clicked() {
-                    if let Some(p) = save_dialog(app) {
-                        app.export_path = p.display().to_string();
-                    }
-                }
             });
         });
-        });
-        ui.painter().vline(ui.cursor().left(), ui.max_rect().y_range(), Stroke::new(1.0, theme::BORDER));
+        ui.painter().vline(
+            ui.cursor().left(),
+            ui.max_rect().y_range(),
+            Stroke::new(1.0, theme::BORDER),
+        );
         // Right: preview and action.
         egui::Frame::new().inner_margin(20).show(ui, |ui| {
             ui.set_width(260.0);
-            ui.vertical(|ui| {
-            ui.label(RichText::new(crate::i18n::t("Anteprima", "Preview")).family(theme::strong()));
-            if let Some(t) = app.tex_result.as_ref().or(app.tex_original.as_ref()) {
-                let s = t.resolution_vec2();
-                let k = (260.0 / s.x).min(180.0 / s.y);
-                ui.add(egui::Image::new((t.id(), s * k)).corner_radius(8));
+            ui.vertical(|ui| preview_panel(app, ui, video, size));
+        });
+    });
+}
+
+fn format_grid(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    video: bool,
+    available: impl Fn(ExportFormat) -> bool,
+) {
+    ui.label(RichText::new(t("Formato", "Format")).family(theme::strong()));
+    egui::Grid::new("fmts").spacing([8.0, 8.0]).show(ui, |ui| {
+        for (i, (fmt, name, sub)) in formats().into_iter().enumerate() {
+            let enabled = available(fmt);
+            let r = ui
+                .add_enabled_ui(enabled, |ui| {
+                    let on = fmt == app.export_format;
+                    widgets::card(ui, app.accent, on, Vec2::new(156.0, 68.0), |ui, fg| {
+                        ui.vertical(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(
+                                RichText::new(name)
+                                    .family(theme::display())
+                                    .size(16.0)
+                                    .color(fg),
+                            );
+                            ui.label(RichText::new(sub).size(11.0).color(theme::TEXT_MUTED));
+                        });
+                    })
+                })
+                .inner;
+            if !enabled {
+                r.on_hover_text(match fmt {
+                    f if f.is_video() => {
+                        t("Disponibile in modalità Video", "Available in Video mode")
+                    }
+                    ExportFormat::Txt if video => t(
+                        "Non disponibile in modalità Video",
+                        "Not available in Video mode",
+                    ),
+                    ExportFormat::Txt => t(
+                        "Disponibile con lo strumento ASCII",
+                        "Available with the ASCII tool",
+                    ),
+                    _ => t(
+                        "Non disponibile per ASCII e Forme",
+                        "Not available for ASCII and Shapes",
+                    ),
+                });
+            } else if r.clicked() {
+                app.export_format = fmt;
+            }
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+/// Options of the chosen format.
+fn format_options(app: &mut App, ui: &mut egui::Ui) {
+    let note = |ui: &mut egui::Ui, text: &str| {
+        ui.label(RichText::new(text).small().color(theme::TEXT_MUTED));
+    };
+    let name = app.export_format.label();
+    ui.label(
+        RichText::new(crate::trf!("Opzioni {name}", "{name} options")).family(theme::strong()),
+    );
+    egui::Frame::new()
+        .fill(theme::CONTROL)
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .corner_radius(10)
+        .inner_margin(14)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let accent = app.accent;
+            if !matches!(app.export_format, ExportFormat::Svg | ExportFormat::Txt) {
+                option_row(ui, t("Scala", "Scale"), |ui| {
+                    widgets::segmented(
+                        ui,
+                        &mut app.export_scale,
+                        &[(1, "1×"), (2, "2×"), (4, "4×")],
+                    );
+                });
             }
             match app.export_format {
-                ExportFormat::Txt => {
-                    let cw = app.settings.ascii.cell.max(2);
-                    kv(ui, crate::i18n::t("Caratteri", "Characters"), &format!("{}×{}", w.div_ceil(cw), h.div_ceil(cw * 2)));
+                ExportFormat::Png | ExportFormat::Jpg => {}
+                ExportFormat::Mp4 => {
+                    let o = &mut app.video_opts;
+                    widgets::slider_u32(
+                        ui,
+                        t(
+                            "Qualità (CRF, più basso = migliore)",
+                            "Quality (CRF, lower = better)",
+                        ),
+                        &mut o.crf,
+                        0..=40,
+                        16,
+                        |v| v.to_string(),
+                    );
+                    option_row(
+                        ui,
+                        t(
+                            "Colore pieno (yuv444, pixel più nitidi)",
+                            "Full colour (yuv444, sharper pixels)",
+                        ),
+                        |ui| widgets::toggle(ui, accent, &mut o.full_chroma),
+                    );
+                    option_row(ui, t("Mantieni l'audio", "Keep the audio"), |ui| {
+                        widgets::toggle(ui, accent, &mut o.keep_audio)
+                    });
+                    note(
+                        ui,
+                        t(
+                            "Il colore pieno è più fedele ma alcuni lettori non lo supportano.",
+                            "Full colour is more faithful but some players don't support it.",
+                        ),
+                    );
                 }
-                f => {
-                    let (ow, oh) = if f == ExportFormat::Svg { (w, h) } else { (w * app.export_scale, h * app.export_scale) };
-                    kv(ui, crate::i18n::t("Dimensione", "Size"), &format!("{ow}×{oh}"));
-                }
-            }
-            if let Some(v) = app.video.as_ref().filter(|_| video) {
-                kv(ui, crate::i18n::t("Fotogrammi", "Frames"), &format!("{} · {:.2} fps", v.info.frames, v.info.fps));
-                if app.export_format == ExportFormat::Png {
-                    kv(ui, crate::i18n::t("Fotogramma", "Frame"), &format!("{}", v.frame + 1));
-                }
-            }
-            let progress = app.video.as_ref().and_then(|v| v.export.clone());
-            let running = progress.as_ref().is_some_and(|p| !p.lock().unwrap().finished);
-            ui.add_space(if running { 20.0 } else { 120.0 });
-            if let Some(p) = progress {
-                let mut g = p.lock().unwrap();
-                let frac = g.done as f32 / g.total.max(1) as f32;
-                if !g.finished {
-                    ui.add(egui::ProgressBar::new(frac).text(format!("{} / {}", g.done, g.total)).fill(app.accent.base));
-                    if widgets::secondary(ui, crate::i18n::t("Annulla esportazione", "Cancel export")).clicked() {
-                        g.cancel = true;
+                ExportFormat::Gif => {
+                    let mut fps = app.video_opts.gif_fps as f32;
+                    if widgets::slider_f32(
+                        ui,
+                        t("Fotogrammi al secondo", "Frames per second"),
+                        &mut fps,
+                        2.0..=50.0,
+                        15.0,
+                        |v| format!("{v:.0}"),
+                    ) {
+                        app.video_opts.gif_fps = fps.round() as f64;
                     }
-                } else if let Some(e) = &g.error {
-                    ui.label(RichText::new(e).small().color(theme::ERROR));
-                } else {
-                    ui.label(RichText::new(crate::i18n::t("Esportazione completata", "Export finished")).small().color(theme::OK));
+                    note(
+                        ui,
+                        t(
+                            "Con la palette del dither ogni fotogramma usa i colori \
+                                    esatti, senza perdite.",
+                            "With the dither palette every frame uses the exact colours, \
+                                    losslessly.",
+                        ),
+                    );
+                }
+                ExportFormat::Sequence => note(
+                    ui,
+                    t(
+                        "I file sono numerati: nome_00001.png, nome_00002.png…",
+                        "Files are numbered: name_00001.png, name_00002.png…",
+                    ),
+                ),
+                ExportFormat::Txt => {
+                    ui.label(t(
+                        "Testo semplice UTF-8, una riga per riga di caratteri.",
+                        "Plain UTF-8 text, one line per row of characters.",
+                    ));
+                    note(
+                        ui,
+                        t(
+                            "Usa un font a spaziatura fissa per vederlo allineato.",
+                            "Use a monospaced font to see it aligned.",
+                        ),
+                    );
+                }
+                ExportFormat::Svg => {
+                    option_row(
+                        ui,
+                        t(
+                            "Solo il colore più scuro (plotter e ricamo)",
+                            "Darkest colour only (plotters and embroidery)",
+                        ),
+                        |ui| widgets::toggle(ui, accent, &mut app.svg_ink_only),
+                    );
+                    note(
+                        ui,
+                        t(
+                            "I pixel adiacenti dello stesso colore sono uniti in un unico \
+                                    tracciato.",
+                            "Adjacent pixels of the same colour are merged into one path.",
+                        ),
+                    );
                 }
             }
-            let label = if app.export_format == ExportFormat::Png && video {
-                crate::i18n::t("Esporta fotogramma PNG", "Export PNG frame").to_string()
-            } else {
-                crate::trf!("Esporta {}", "Export {}", app.export_format.label())
-            };
-            if !running && widgets::primary(ui, app.accent, &label).clicked() {
-                do_export(app);
+        });
+}
+
+/// Preview, output size, progress and the export button.
+fn preview_panel(app: &mut App, ui: &mut egui::Ui, video: bool, (w, h): (u32, u32)) {
+    ui.label(RichText::new(t("Anteprima", "Preview")).family(theme::strong()));
+    if let Some(tex) = app.tex_result.as_ref().or(app.tex_original.as_ref()) {
+        let s = tex.resolution_vec2();
+        let k = (260.0 / s.x).min(180.0 / s.y);
+        ui.add(egui::Image::new((tex.id(), s * k)).corner_radius(8));
+    }
+    match app.export_format {
+        ExportFormat::Txt => {
+            let cw = app.settings.ascii.cell.max(2);
+            kv(
+                ui,
+                t("Caratteri", "Characters"),
+                &format!("{}×{}", w.div_ceil(cw), h.div_ceil(cw * 2)),
+            );
+        }
+        ExportFormat::Svg => kv(ui, t("Dimensione", "Size"), &format!("{w}×{h}")),
+        _ => {
+            let s = app.export_scale;
+            kv(ui, t("Dimensione", "Size"), &format!("{}×{}", w * s, h * s));
+        }
+    }
+    if let Some(v) = app.video.as_ref().filter(|_| video) {
+        kv(
+            ui,
+            t("Fotogrammi", "Frames"),
+            &format!("{} · {:.2} fps", v.info.frames, v.info.fps),
+        );
+        if app.export_format == ExportFormat::Png {
+            kv(ui, t("Fotogramma", "Frame"), &format!("{}", v.frame + 1));
+        }
+    }
+    let progress = app.video.as_ref().and_then(|v| v.export.clone());
+    let running = progress
+        .as_ref()
+        .is_some_and(|p| !p.lock().unwrap().finished);
+    ui.add_space(if running { 20.0 } else { 120.0 });
+    if let Some(p) = progress {
+        let mut g = p.lock().unwrap();
+        if !g.finished {
+            let frac = g.done as f32 / g.total.max(1) as f32;
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .text(format!("{} / {}", g.done, g.total))
+                    .fill(app.accent.base),
+            );
+            if widgets::secondary(ui, t("Annulla esportazione", "Cancel export")).clicked() {
+                g.cancel = true;
             }
-        });
-        });
+        } else if let Some(e) = &g.error {
+            ui.label(RichText::new(e).small().color(theme::ERROR));
+        } else {
+            ui.label(
+                RichText::new(t("Esportazione completata", "Export finished"))
+                    .small()
+                    .color(theme::OK),
+            );
+        }
+    }
+    let label = if app.export_format == ExportFormat::Png && video {
+        t("Esporta fotogramma PNG", "Export PNG frame").to_string()
+    } else {
+        crate::trf!("Esporta {}", "Export {}", app.export_format.label())
+    };
+    if !running && widgets::primary(ui, app.accent, &label).clicked() {
+        do_export(app);
+    }
+}
+
+/// A plain label on the left, controls on the right.
+fn option_row<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
     });
 }
 
@@ -477,79 +606,156 @@ fn do_export(app: &mut App) {
 fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
     egui::Frame::new().inner_margin(20).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(crate::i18n::t("Applica le impostazioni correnti (algoritmo, palette, effetti) a tutte le immagini di una cartella.", "Apply the current settings (algorithm, palette, effects) to every image in a folder.")).color(theme::TEXT_MUTED));
+        ui.label(
+            RichText::new(t(
+                "Applica le impostazioni correnti (algoritmo, palette, effetti) \
+                 a tutte le immagini di una cartella.",
+                "Apply the current settings (algorithm, palette, effects) \
+                 to every image in a folder.",
+            ))
+            .color(theme::TEXT_MUTED),
+        );
         ui.add_space(6.0);
-        let running = app.batch.as_ref().is_some_and(|b| !b.progress.lock().map(|p| p.finished).unwrap_or(true));
+        let running = app
+            .batch
+            .as_ref()
+            .is_some_and(|b| !b.progress.lock().map(|p| p.finished).unwrap_or(true));
         ui.add_enabled_ui(!running, |ui| {
             ui.columns(2, |c| {
-                folder_field(&mut c[0], crate::i18n::t("Cartella di origine", "Input folder"), &mut app.batch_input);
-                folder_field(&mut c[1], crate::i18n::t("Cartella di destinazione", "Output folder"), &mut app.batch_output);
+                let (input, output) = (&mut app.batch_input, &mut app.batch_output);
+                folder_field(&mut c[0], t("Cartella di origine", "Input folder"), input);
+                folder_field(
+                    &mut c[1],
+                    t("Cartella di destinazione", "Output folder"),
+                    output,
+                );
             });
             ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Formato", "Format"));
-                widgets::segmented(ui, &mut app.batch_format, &[(BatchFormat::Png, "PNG"), (BatchFormat::Svg, "SVG")]);
+                ui.label(t("Formato", "Format"));
+                widgets::segmented(
+                    ui,
+                    &mut app.batch_format,
+                    &[(BatchFormat::Png, "PNG"), (BatchFormat::Svg, "SVG")],
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(format!("Preset: {}", app.preset_name.as_deref().unwrap_or(crate::i18n::t("impostazioni correnti", "current settings")))).color(theme::TEXT_MUTED));
+                    let preset = app
+                        .preset_name
+                        .as_deref()
+                        .unwrap_or(t("impostazioni correnti", "current settings"));
+                    ui.label(RichText::new(format!("Preset: {preset}")).color(theme::TEXT_MUTED));
                 });
             });
         });
         ui.add_space(8.0);
         if let Some(job) = &app.batch {
-            let p = job.progress.lock().unwrap_or_else(|e| e.into_inner());
-            ui.horizontal(|ui| {
-                ui.label(if p.finished { crate::trf!("Completato: {} scritti, {} non riusciti", "Done: {} written, {} failed", p.ok, p.errors.len()) } else { crate::i18n::t("Elaborazione in corso…", "Processing…").into() });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{} / {}", p.done.min(p.total), p.total)).monospace());
-                });
-            });
-            let frac = if p.total == 0 { 0.0 } else { p.done as f32 / p.total as f32 };
-            ui.add(egui::ProgressBar::new(if p.finished { 1.0 } else { frac }).fill(app.accent.base).desired_height(8.0));
-            egui::Frame::new().stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(10).show(ui, |ui| {
-                egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-                    for (name, st) in &p.files {
-                        let (dot, text, col) = match st {
-                            FileState::Done => (theme::OK, crate::i18n::t("Fatto", "Done").to_string(), theme::TEXT_MUTED),
-                            FileState::Running => (app.accent.base, crate::i18n::t("In corso", "Running").to_string(), theme::TEXT_MUTED),
-                            FileState::Waiting => (Color32::from_rgb(0x4A, 0x4A, 0x55), crate::i18n::t("In attesa", "Waiting").to_string(), theme::TEXT_MUTED),
-                            FileState::Skipped => (Color32::from_rgb(0x4A, 0x4A, 0x55), crate::i18n::t("Annullato", "Cancelled").to_string(), theme::TEXT_MUTED),
-                            FileState::Failed(e) => (Color32::from_rgb(0xFF, 0x6B, 0x6B), crate::trf!("Errore: {e}", "Error: {e}"), theme::ERROR),
-                        };
-                        ui.horizontal(|ui| {
-                            ui.add_space(8.0);
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                            ui.painter().circle_filled(r.center(), 4.0, dot);
-                            ui.label(RichText::new(name).monospace());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.add_space(8.0);
-                                ui.label(RichText::new(text).size(12.0).color(col));
-                            });
-                        });
-                    }
-                });
-            });
-            drop(p);
+            batch_progress(ui, app.accent, job);
         }
         ui.add_space(8.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if running {
-                if widgets::secondary(ui, crate::i18n::t("Annulla", "Cancel")).clicked() {
+                if widgets::secondary(ui, t("Annulla", "Cancel")).clicked() {
                     if let Some(j) = &app.batch {
                         j.cancel();
                     }
                 }
-            } else {
-                let ready = app.batch_input.is_some() && app.batch_output.is_some();
-                let r = ui.add_enabled_ui(ready, |ui| widgets::primary(ui, app.accent, crate::i18n::t("Avvia batch", "Start batch"))).inner;
-                if r.clicked() {
-                    let format = app.batch_format;
-                    match BatchJob::start(ctx.clone(), app.batch_input.clone().unwrap(), app.batch_output.clone().unwrap(), app.settings.clone(), format) {
-                        Ok(job) => app.batch = Some(job),
-                        Err(e) => app.status = crate::trf!("Batch non riuscito: {e}", "Batch failed: {e}"),
+                return;
+            }
+            let (Some(input), Some(output)) = (&app.batch_input, &app.batch_output) else {
+                ui.add_enabled_ui(false, |ui| {
+                    widgets::primary(ui, app.accent, t("Avvia batch", "Start batch"))
+                });
+                return;
+            };
+            if widgets::primary(ui, app.accent, t("Avvia batch", "Start batch")).clicked() {
+                let (input, output) = (input.clone(), output.clone());
+                let settings = app.settings.clone();
+                match BatchJob::start(ctx.clone(), input, output, settings, app.batch_format) {
+                    Ok(job) => app.batch = Some(job),
+                    Err(e) => {
+                        app.status = crate::trf!("Batch non riuscito: {e}", "Batch failed: {e}")
                     }
                 }
             }
         });
     });
+}
+
+/// Progress bar and per-file status of a batch run.
+fn batch_progress(ui: &mut egui::Ui, accent: theme::Accent, job: &BatchJob) {
+    let p = job.progress.lock().unwrap_or_else(|e| e.into_inner());
+    ui.horizontal(|ui| {
+        ui.label(if p.finished {
+            crate::trf!(
+                "Completato: {} scritti, {} non riusciti",
+                "Done: {} written, {} failed",
+                p.ok,
+                p.errors.len()
+            )
+        } else {
+            t("Elaborazione in corso…", "Processing…").into()
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(format!("{} / {}", p.done.min(p.total), p.total)).monospace());
+        });
+    });
+    let frac = if p.finished {
+        1.0
+    } else {
+        p.done as f32 / p.total.max(1) as f32
+    };
+    ui.add(
+        egui::ProgressBar::new(frac)
+            .fill(accent.base)
+            .desired_height(8.0),
+    );
+    let idle = Color32::from_rgb(0x4A, 0x4A, 0x55);
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0, theme::BORDER))
+        .corner_radius(10)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(220.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (name, st) in &p.files {
+                        let (dot, text, col) = match st {
+                            FileState::Done => {
+                                (theme::OK, t("Fatto", "Done").into(), theme::TEXT_MUTED)
+                            }
+                            FileState::Running => (
+                                accent.base,
+                                t("In corso", "Running").into(),
+                                theme::TEXT_MUTED,
+                            ),
+                            FileState::Waiting => {
+                                (idle, t("In attesa", "Waiting").into(), theme::TEXT_MUTED)
+                            }
+                            FileState::Skipped => {
+                                (idle, t("Annullato", "Cancelled").into(), theme::TEXT_MUTED)
+                            }
+                            FileState::Failed(e) => (
+                                Color32::from_rgb(0xFF, 0x6B, 0x6B),
+                                crate::trf!("Errore: {e}", "Error: {e}"),
+                                theme::ERROR,
+                            ),
+                        };
+                        ui.horizontal(|ui| {
+                            ui.add_space(8.0);
+                            let (r, _) =
+                                ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                            ui.painter().circle_filled(r.center(), 4.0, dot);
+                            ui.label(RichText::new(name).monospace());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new(text).size(12.0).color(col));
+                                },
+                            );
+                        });
+                    }
+                });
+        });
 }
 
 fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
@@ -563,7 +769,7 @@ fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
             egui::TextEdit::singleline(&mut text)
                 .desired_width(ui.available_width() - 80.0)
                 .font(egui::TextStyle::Monospace)
-                .hint_text(crate::i18n::t("Nessuna cartella", "No folder")),
+                .hint_text(t("Nessuna cartella", "No folder")),
         );
         if r.changed() {
             *dir = if text.trim().is_empty() {
@@ -572,7 +778,7 @@ fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
                 Some(PathBuf::from(text.trim()))
             };
         }
-        if ui.button(crate::i18n::t("Sfoglia…", "Browse…")).clicked() {
+        if ui.button(t("Sfoglia…", "Browse…")).clicked() {
             if let Some(d) = rfd::FileDialog::new().pick_folder() {
                 *dir = Some(d);
             }
@@ -582,14 +788,14 @@ fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
 
 fn settings(app: &mut App, ctx: &egui::Context) {
     let mut open = true;
-    egui::Window::new(crate::i18n::t("Impostazioni", "Settings"))
+    egui::Window::new(t("Impostazioni", "Settings"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .default_width(440.0)
         .show(ctx, |ui| {
-            ui.label(RichText::new(crate::i18n::t("Lingua", "Language")).family(theme::strong()));
+            ui.label(RichText::new(t("Lingua", "Language")).family(theme::strong()));
             let mut lang = crate::i18n::current();
             if widgets::segmented(
                 ui,
@@ -604,12 +810,14 @@ fn settings(app: &mut App, ctx: &egui::Context) {
                 app.prefs.save();
             }
             ui.add_space(10.0);
-            ui.label(RichText::new(crate::i18n::t("Aspetto", "Appearance")).family(theme::strong()));
-            ui.label(RichText::new(crate::i18n::t("Colore d'accento", "Accent colour")).color(theme::TEXT_MUTED));
+            ui.label(RichText::new(t("Aspetto", "Appearance")).family(theme::strong()));
+            ui.label(
+                RichText::new(t("Colore d'accento", "Accent colour")).color(theme::TEXT_MUTED),
+            );
             let mut pick = None;
             ui.horizontal(|ui| {
                 for (it, en, c) in theme::ACCENTS {
-                    let name = crate::i18n::t(it, en);
+                    let name = t(it, en);
                     let (rect, r) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
                     ui.painter().circle_filled(rect.center(), 13.0, c);
                     if app.accent.base == c {
@@ -642,36 +850,63 @@ fn settings(app: &mut App, ctx: &egui::Context) {
             let ok = *app.ffmpeg_ok.get_or_insert_with(crate::video_io::available);
             ui.horizontal(|ui| {
                 let (col, txt) = if ok {
-                    (theme::OK, crate::i18n::t("ffmpeg trovato: puoi aprire ed esportare video", "ffmpeg found: you can open and export videos"))
+                    (
+                        theme::OK,
+                        t(
+                            "ffmpeg trovato: puoi aprire ed esportare video",
+                            "ffmpeg found: you can open and export videos",
+                        ),
+                    )
                 } else {
-                    (theme::ERROR, crate::i18n::t("ffmpeg non trovato: serve per i video", "ffmpeg not found: needed for videos"))
+                    (
+                        theme::ERROR,
+                        t(
+                            "ffmpeg non trovato: serve per i video",
+                            "ffmpeg not found: needed for videos",
+                        ),
+                    )
                 };
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
                 ui.painter().circle_filled(r.center(), 4.0, col);
                 ui.label(txt);
-                if ui.small_button(crate::i18n::t("Ricontrolla", "Check again")).clicked() {
+                if ui.small_button(t("Ricontrolla", "Check again")).clicked() {
                     app.ffmpeg_ok = None;
                 }
             });
             if !ok {
                 ui.label(
-                    RichText::new(crate::i18n::t("Installa ffmpeg (Linux: dal gestore pacchetti; Windows: ffmpeg.exe e ffprobe.exe nella cartella dell'app o nel PATH), oppure indica la cartella con la variabile DITHER_FORGE_FFMPEG.", "Install ffmpeg (Linux: from the package manager; Windows: ffmpeg.exe and ffprobe.exe in the app folder or on the PATH), or point the DITHER_FORGE_FFMPEG variable at its folder."))
-                        .small()
-                        .color(theme::TEXT_MUTED),
+                    RichText::new(t(
+                        "Installa ffmpeg (Linux: dal gestore pacchetti; Windows: \
+                            ffmpeg.exe e ffprobe.exe nella cartella dell'app o nel \
+                            PATH), oppure indica la cartella con la variabile \
+                            DITHER_FORGE_FFMPEG.",
+                        "Install ffmpeg (Linux: from the package manager; Windows: \
+                            ffmpeg.exe and ffprobe.exe in the app folder or on the \
+                            PATH), or point the DITHER_FORGE_FFMPEG variable at its \
+                            folder.",
+                    ))
+                    .small()
+                    .color(theme::TEXT_MUTED),
                 );
             }
             ui.add_space(12.0);
-            ui.label(RichText::new(crate::i18n::t("Log e diagnostica", "Log and diagnostics")).family(theme::strong()));
+            ui.label(
+                RichText::new(t("Log e diagnostica", "Log and diagnostics"))
+                    .family(theme::strong()),
+            );
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label(crate::i18n::t("Scrivi un file di log (per il debug)", "Write a log file (for debugging)"));
+                ui.label(t(
+                    "Scrivi un file di log (per il debug)",
+                    "Write a log file (for debugging)",
+                ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     changed |= widgets::toggle(ui, app.accent, &mut app.prefs.logging).changed();
                 });
             });
             ui.add_enabled_ui(app.prefs.logging, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(crate::i18n::t("Livello", "Level"));
+                    ui.label(t("Livello", "Level"));
                     egui::ComboBox::from_id_salt("lvl")
                         .selected_text(&app.prefs.log_level)
                         .show_ui(ui, |ui| {
@@ -686,20 +921,28 @@ fn settings(app: &mut App, ctx: &egui::Context) {
             if changed {
                 app.prefs.save();
                 if let Err(e) = logging::set_level(app.prefs.level()) {
-                    app.status = crate::trf!("Impossibile avviare il log: {e}", "Can't start the log: {e}");
+                    app.status = crate::trf!(
+                        "Impossibile avviare il log: {e}",
+                        "Can't start the log: {e}"
+                    );
                 }
             }
             if let Some(dir) = logging::log_dir() {
                 ui.label(
-                    RichText::new(crate::trf!("Cartella log: {}", "Log folder: {}", dir.display()))
-                        .small()
-                        .color(theme::TEXT_MUTED),
+                    RichText::new(crate::trf!(
+                        "Cartella log: {}",
+                        "Log folder: {}",
+                        dir.display()
+                    ))
+                    .small()
+                    .color(theme::TEXT_MUTED),
                 );
             }
             if let Some(dir) = logging::crash_dir() {
                 ui.label(
                     RichText::new(crate::trf!(
-                        "Report di crash (sempre salvati): {}", "Crash reports (always saved): {}",
+                        "Report di crash (sempre salvati): {}",
+                        "Crash reports (always saved): {}",
                         dir.display()
                     ))
                     .small()
@@ -707,9 +950,12 @@ fn settings(app: &mut App, ctx: &egui::Context) {
                 );
             }
             ui.label(
-                RichText::new(crate::i18n::t("Puoi anche avviare l'app con --log oppure --log=trace.", "You can also start the app with --log or --log=trace."))
-                    .small()
-                    .color(theme::TEXT_MUTED),
+                RichText::new(t(
+                    "Puoi anche avviare l'app con --log oppure --log=trace.",
+                    "You can also start the app with --log or --log=trace.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
             );
         });
     if !open {

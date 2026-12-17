@@ -2,6 +2,7 @@
 
 use crate::batch::BatchJob;
 use crate::history::History;
+use crate::i18n::t;
 use crate::library::Library;
 use crate::media::parse_canvas;
 use crate::prefs::Prefs;
@@ -70,7 +71,7 @@ impl ExportFormat {
             ExportFormat::Txt => "TXT",
             ExportFormat::Mp4 => "MP4",
             ExportFormat::Gif => "GIF",
-            ExportFormat::Sequence => crate::i18n::t("sequenza PNG", "PNG sequence"),
+            ExportFormat::Sequence => t("sequenza PNG", "PNG sequence"),
         }
     }
     pub fn ext(self) -> &'static str {
@@ -266,7 +267,7 @@ impl App {
             light_focus: false,
             selected_swatch: 0,
             extract_count: 8,
-            status: crate::i18n::t("Pronto", "Ready").into(),
+            status: t("Pronto", "Ready").into(),
             prefs,
             accent,
             preset_name: None,
@@ -375,7 +376,7 @@ impl App {
         self.source.as_ref().map(|s| {
             (
                 if parse_canvas(&s.path).is_some() {
-                    crate::i18n::t("Nuova tela", "New canvas").to_string()
+                    t("Nuova tela", "New canvas").to_string()
                 } else {
                     s.path
                         .file_name()
@@ -392,7 +393,7 @@ impl App {
             let lower = self.status.to_lowercase();
             if [
                 "impossibile",
-                crate::i18n::t("non riusc", "failed"),
+                t("non riusc", "failed"),
                 "errore",
                 "crash",
                 "fallit",
