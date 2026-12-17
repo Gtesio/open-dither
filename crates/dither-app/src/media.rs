@@ -68,11 +68,15 @@ impl App {
     /// Start from a blank canvas instead of a photo (for light layers and generators).
     /// The source path records the canvas so a saved project can recreate it.
     pub fn new_canvas(&mut self, ctx: &egui::Context, w: u32, h: u32, color: dither_core::Rgb) {
-        let path = PathBuf::from(canvas_name(w, h, color));
         self.video = None;
         self.view_video = false;
         let img = Image::new(w.max(1), h.max(1), [color.0, color.1, color.2, 255]);
         self.status = crate::trf!("Nuova tela {w}×{h}", "New canvas {w}×{h}");
+        self.set_image(ctx, PathBuf::from(canvas_name(w, h, color)), img);
+    }
+
+    /// Make `img` the source and render it.
+    fn set_image(&mut self, ctx: &egui::Context, path: PathBuf, img: Image) {
         self.tex_original = Some(to_texture(ctx, "original", &img));
         self.tex_result = None;
         self.zoom = None;
@@ -121,18 +125,7 @@ impl App {
                     self.prefs.last_open_dir = Some(dir.to_path_buf());
                     self.prefs.save();
                 }
-                self.tex_original = Some(to_texture(ctx, "original", &img));
-                self.tex_result = None;
-                self.zoom = None;
-                let full = Arc::new(img);
-                self.source = Some(Source {
-                    path,
-                    preview: full.clone(),
-                    full,
-                    factor: 1,
-                });
-                self.rebuild_preview_source();
-                self.request();
+                self.set_image(ctx, path, img);
             }
             Err(e) => {
                 self.status = crate::trf!(

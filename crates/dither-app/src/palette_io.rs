@@ -7,6 +7,19 @@ use dither_core::Palette;
 use std::path::PathBuf;
 
 impl App {
+    /// Add `p` to the user library and report it in the status bar.
+    pub fn save_to_library(&mut self, p: Palette) {
+        let name = p.name.clone();
+        self.status = match self.library.add(p) {
+            Ok(()) => crate::trf!(
+                "«{}» salvata nella libreria",
+                "«{}» saved to the library",
+                name
+            ),
+            Err(e) => crate::trf!("Salvataggio non riuscito: {e}", "Save failed: {e}"),
+        };
+    }
+
     pub fn import_palettes(&mut self) {
         let Some(paths) = rfd::FileDialog::new()
             .add_filter("Palette", PALETTE_IMPORT_EXTS)

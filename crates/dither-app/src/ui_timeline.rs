@@ -342,38 +342,6 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                         });
                     }
                     label_row(ui, ROW_H, |ui| {
-                        let mode_ok = |p: &str| match settings.mode {
-                            dither_core::Mode::Dither => {
-                                !p.starts_with("/ascii") && !p.starts_with("/shapes")
-                            }
-                            dither_core::Mode::Ascii => {
-                                !p.starts_with("/algorithm")
-                                    && !p.starts_with("/shapes")
-                                    && p != "/scale"
-                            }
-                            dither_core::Mode::Shapes => {
-                                !p.starts_with("/algorithm")
-                                    && !p.starts_with("/ascii")
-                                    && p != "/scale"
-                            }
-                            dither_core::Mode::Clean => {
-                                !p.starts_with("/algorithm")
-                                    && !p.starts_with("/ascii")
-                                    && !p.starts_with("/shapes")
-                                    && p != "/scale"
-                            }
-                        };
-                        let rank = |p: &str| match p.split('/').nth(1) {
-                            Some("algorithm" | "ascii" | "shapes" | "light") => 0,
-                            Some("scale") => 1,
-                            Some("adjustments") => 2,
-                            _ => 3,
-                        };
-                        let mut candidates: Vec<String> = timeline::animatable(&settings)
-                            .into_iter()
-                            .filter(|p| !paths.contains(p) && mode_ok(p))
-                            .collect();
-                        candidates.sort_by_key(|p| rank(p));
                         ui.menu_button(
                             RichText::new(t("+ Anima un parametro", "+ Animate a parameter"))
                                 .color(accent.text),
@@ -381,7 +349,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                 egui::ScrollArea::vertical()
                                     .max_height(300.0)
                                     .show(ui, |ui| {
-                                        for p in candidates {
+                                        for p in animatable_candidates(&settings, &paths) {
                                             if ui.button(param_label(&settings, &p)).clicked() {
                                                 add_key = Some(p);
                                                 ui.close();
@@ -613,6 +581,37 @@ fn label_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
         rect.y_range(),
         Stroke::new(1.0, theme::BORDER),
     );
+}
+
+/// Values that can get a first keyframe, those of the current mode first.
+fn animatable_candidates(settings: &dither_core::Settings, taken: &[String]) -> Vec<String> {
+    let mode_ok = |p: &str| match settings.mode {
+        dither_core::Mode::Dither => !p.starts_with("/ascii") && !p.starts_with("/shapes"),
+        dither_core::Mode::Ascii => {
+            !p.starts_with("/algorithm") && !p.starts_with("/shapes") && p != "/scale"
+        }
+        dither_core::Mode::Shapes => {
+            !p.starts_with("/algorithm") && !p.starts_with("/ascii") && p != "/scale"
+        }
+        dither_core::Mode::Clean => {
+            !p.starts_with("/algorithm")
+                && !p.starts_with("/ascii")
+                && !p.starts_with("/shapes")
+                && p != "/scale"
+        }
+    };
+    let rank = |p: &str| match p.split('/').nth(1) {
+        Some("algorithm" | "ascii" | "shapes" | "light") => 0,
+        Some("scale") => 1,
+        Some("adjustments") => 2,
+        _ => 3,
+    };
+    let mut candidates: Vec<String> = timeline::animatable(settings)
+        .into_iter()
+        .filter(|p| !taken.contains(p) && mode_ok(p))
+        .collect();
+    candidates.sort_by_key(|p| rank(p));
+    candidates
 }
 
 /// Short label for an animatable settings path.

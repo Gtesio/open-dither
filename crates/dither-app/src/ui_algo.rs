@@ -76,24 +76,12 @@ fn current_entry<'a>(entries: &'a [Entry], a: &Algorithm) -> Option<&'a Entry> {
     entries.iter().find(|e| e.fam == fam && e.label == label)
 }
 
-fn fold(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ä' => 'a',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ò' | 'ó' | 'ô' | 'ö' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            '–' | '—' => '-',
-            c => c.to_ascii_lowercase(),
-        })
-        .collect()
-}
-
 /// True if every word of `query` appears in the entry's name or family.
 fn matches(e: &Entry, query: &str) -> bool {
-    let hay = fold(&format!("{} {}", e.label, e.fam.label()));
-    fold(query).split_whitespace().all(|w| hay.contains(w))
+    let hay = crate::i18n::fold(&format!("{} {}", e.label, e.fam.label()));
+    crate::i18n::fold(query)
+        .split_whitespace()
+        .all(|w| hay.contains(w))
 }
 
 /// Centre crop of `src` to 3:2, resampled to the thumbnail size (box filter).
@@ -157,7 +145,14 @@ fn thumb_settings(base: &Settings, alg: &Algorithm, factor: f32) -> Settings {
 impl Thumbs {
     /// Starts rendering the thumbnails again when the image, palette or adjustments
     /// changed. Cheap when nothing changed.
-    fn ensure(&mut self, ctx: &egui::Context, app_settings: &Settings, src: &Arc<Image>) {
+    /// `algorithm` is the one the thumbnails start from (the one before a hover preview).
+    fn ensure(
+        &mut self,
+        ctx: &egui::Context,
+        app_settings: &Settings,
+        algorithm: &Algorithm,
+        src: &Arc<Image>,
+    ) {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (Arc::as_ptr(src) as usize).hash(&mut h);
@@ -183,7 +178,10 @@ impl Thumbs {
         self.rx = Some(rx);
         let entries = catalog::entries();
         self.pending = entries.len();
-        let base = app_settings.clone();
+        let base = Settings {
+            algorithm: algorithm.clone(),
+            ..app_settings.clone()
+        };
         let src = src.clone();
         let current = self.current.clone();
         let ctx = ctx.clone();
@@ -229,17 +227,15 @@ impl Thumbs {
 
 /// Keeps the thumbnails up to date. Call once per frame.
 pub fn tick(app: &mut App, ctx: &egui::Context) {
-    if let Some(src) = app.source.as_ref().map(|s| s.preview.clone()) {
-        let settings = app
+    if let Some(src) = &app.source {
+        let algorithm = app
             .algo
             .hover_restore
             .as_ref()
-            .map(|a| Settings {
-                algorithm: a.clone(),
-                ..app.settings.clone()
-            })
-            .unwrap_or_else(|| app.settings.clone());
-        app.algo.thumbs.ensure(ctx, &settings, &src);
+            .unwrap_or(&app.settings.algorithm);
+        app.algo
+            .thumbs
+            .ensure(ctx, &app.settings, algorithm, &src.preview);
     }
     app.algo.thumbs.poll(ctx);
 }

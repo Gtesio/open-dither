@@ -269,14 +269,7 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 let mut p = app.settings.palette.clone();
                 p.name = format!("{} {}", app.base_name(), p.colors.len());
                 p.category = Some(t("Le mie palette", "My palettes").into());
-                app.status = match app.library.add(p.clone()) {
-                    Ok(()) => crate::trf!(
-                        "«{}» salvata nella libreria",
-                        "«{}» saved to the library",
-                        p.name
-                    ),
-                    Err(e) => crate::trf!("Impossibile salvare: {e}", "Can't save: {e}"),
-                };
+                app.save_to_library(p.clone());
                 app.settings.palette = p;
             }
             ui.horizontal(|ui| {

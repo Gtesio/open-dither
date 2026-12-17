@@ -37,8 +37,7 @@ impl Default for Prefs {
 }
 
 fn path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "dither-forge")
-        .map(|d| d.config_dir().join("prefs.json"))
+    crate::logging::dirs().map(|d| d.config_dir().join("prefs.json"))
 }
 
 impl Prefs {

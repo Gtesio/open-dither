@@ -8,7 +8,7 @@
 use crate::i18n::t;
 use crate::video_io::{self, Progress, Stream, VideoInfo};
 use crate::{to_texture, App, Source};
-use dither_core::timeline::{self, Timeline};
+use dither_core::timeline::Timeline;
 use dither_core::{Image, Settings};
 use eframe::egui;
 use std::path::PathBuf;
@@ -54,7 +54,7 @@ impl VideoState {
     }
 
     /// The still image at preview size (cached).
-    fn still_frame(&mut self) -> Option<Image> {
+    fn still_frame(&mut self) -> Option<Arc<Image>> {
         let full = self.still.as_ref()?;
         let factor = full.width().div_ceil(self.size.0.max(1)).max(1);
         let fresh = self
@@ -68,7 +68,7 @@ impl VideoState {
                 full.clone()
             });
         }
-        self.still_preview.as_ref().map(|p| (**p).clone())
+        self.still_preview.clone()
     }
 
     /// New length and rate for an animated still. Keyframes keep their time in seconds.
@@ -242,7 +242,7 @@ impl App {
     }
 
     /// Show a decoded frame as the current source image.
-    fn show_frame(&mut self, ctx: &egui::Context, index: u32, img: Image) {
+    fn show_frame(&mut self, ctx: &egui::Context, index: u32, img: Arc<Image>) {
         let Some(v) = self.video.as_mut() else { return };
         v.frame = index.min(v.last_frame());
         let factor = (v.info.width as f32 / img.width() as f32).round().max(1.0) as u32;
@@ -257,8 +257,14 @@ impl App {
         // Keyframed values for this frame.
         self.settings = v.timeline.apply_tracks(&self.settings, v.frame);
         self.history.reset_to(&self.settings);
-        self.tex_original = Some(to_texture(ctx, "original", &img));
-        let img = Arc::new(img);
+        // An animated still shows the same image every frame: upload it once.
+        let same = self
+            .source
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(&s.preview, &img));
+        if !same || self.tex_original.is_none() {
+            self.tex_original = Some(to_texture(ctx, "original", &img));
+        }
         let full = v.still.clone().unwrap_or_else(|| img.clone());
         self.source = Some(Source {
             path,
@@ -333,7 +339,7 @@ impl App {
             if let Ok((f, r)) = rx.try_recv() {
                 v.single = None;
                 match r {
-                    Ok(img) => shown = Some((f, img)),
+                    Ok(img) => shown = Some((f, Arc::new(img))),
                     Err(e) => {
                         self.status = crate::trf!(
                             "Fotogramma non decodificato: {e}",
@@ -381,7 +387,7 @@ impl App {
                 if let Some(s) = &v.stream {
                     match s.rx.try_recv() {
                         Ok((f, img)) => {
-                            shown = Some((f, img));
+                            shown = Some((f, Arc::new(img)));
                             v.next_due = now + Duration::from_secs_f64(1.0 / v.info.fps);
                         }
                         Err(TryRecvError::Empty) => {}
@@ -427,12 +433,15 @@ impl App {
             return;
         }
         let frame = v.frame;
+        let (Ok(a), Ok(b)) = (
+            serde_json::to_value(before),
+            serde_json::to_value(&self.settings),
+        ) else {
+            return;
+        };
         for t in v.timeline.tracks.iter_mut().filter(|t| !t.keys.is_empty()) {
-            let (a, b) = (
-                timeline::get(before, &t.path),
-                timeline::get(&self.settings, &t.path),
-            );
-            if let (Some(a), Some(b)) = (a, b) {
+            let value = |v: &serde_json::Value| v.pointer(&t.path).and_then(|x| x.as_f64());
+            if let (Some(a), Some(b)) = (value(&a), value(&b)) {
                 if a != b {
                     t.set(frame, b);
                 }

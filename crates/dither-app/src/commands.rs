@@ -335,22 +335,13 @@ impl Palette {
     }
 }
 
-fn fold(s: &str) -> String {
-    s.to_lowercase()
-        .replace(['à', 'á'], "a")
-        .replace(['è', 'é'], "e")
-        .replace(['ì', 'í'], "i")
-        .replace(['ò', 'ó'], "o")
-        .replace(['ù', 'ú'], "u")
-}
-
 /// Score of `query` against a command, or None if it doesn't match: every word must
 /// be found in the label or the group; matches at the start of the label rank first.
 pub fn score(query: &str, it: &Item) -> Option<u32> {
-    let label = fold(&it.label);
-    let hay = format!("{label} {}", fold(it.group));
+    let label = crate::i18n::fold(&it.label);
+    let hay = format!("{label} {}", crate::i18n::fold(it.group));
     let mut s = 0;
-    for w in fold(query).split_whitespace() {
+    for w in crate::i18n::fold(query).split_whitespace() {
         let pos = hay.find(w)?;
         s += if pos == 0 {
             0

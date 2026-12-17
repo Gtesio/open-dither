@@ -846,12 +846,5 @@ fn save(app: &mut App) {
         ed.working.category = Some(t("Personali", "Custom").into());
     }
     let p = ed.working.clone();
-    app.status = match app.library.add(p.clone()) {
-        Ok(()) => crate::trf!(
-            "«{}» salvata nella libreria",
-            "«{}» saved to the library",
-            p.name
-        ),
-        Err(e) => crate::trf!("Salvataggio non riuscito: {e}", "Save failed: {e}"),
-    };
+    app.save_to_library(p);
 }
