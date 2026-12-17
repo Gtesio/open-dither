@@ -2,7 +2,7 @@
 
 use crate::i18n::t;
 use crate::theme;
-use crate::video::{fmt_time, param_label};
+use crate::video::fmt_time;
 use crate::widgets;
 use crate::App;
 use dither_core::timeline::{self, Interp, Template};
@@ -613,4 +613,152 @@ fn label_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
         rect.y_range(),
         Stroke::new(1.0, theme::BORDER),
     );
+}
+
+/// Short label for an animatable settings path.
+fn param_label(settings: &dither_core::Settings, path: &str) -> String {
+    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let key = parts.last().copied().unwrap_or("");
+    let name = match key {
+        "strength" => t("Intensità", "Intensity"),
+        "spread" => t("Ampiezza soglia", "Threshold spread"),
+        "cell" => t("Dimensione cella", "Cell size"),
+        "angle" => t("Angolo", "Angle"),
+        "spacing" => t("Distanza linee", "Line spacing"),
+        "amplitude" => t("Ampiezza onda", "Wave amplitude"),
+        "frequency" => t("Frequenza", "Frequency"),
+        "smoothing" => t("Semplificazione", "Simplification"),
+        "scale" => t("Scala pixel", "Pixel scale"),
+        "brightness" => t("Luminosità", "Brightness"),
+        "exposure" => t("Esposizione", "Exposure"),
+        "contrast" => t("Contrasto", "Contrast"),
+        "gamma" => "Gamma",
+        "saturation" => t("Saturazione", "Saturation"),
+        "blur" => t("Sfocatura", "Blur"),
+        "sharpen" => t("Nitidezza", "Sharpen"),
+        "rotation" => t("Rotazione", "Rotation"),
+        "offset_x" => t("Spostamento X", "Offset X"),
+        "offset_y" => t("Spostamento Y", "Offset Y"),
+        "threshold" => t("Soglia", "Threshold"),
+        "radius" => t("Raggio", "Radius"),
+        "intensity" => t("Intensità", "Intensity"),
+        "quality" => t("Qualità", "Quality"),
+        "corruption" => t("Corruzione", "Corruption"),
+        "low" => t("Minimo", "Minimum"),
+        "high" => t("Massimo", "Maximum"),
+        "max_shift" => t("Spostamento massimo", "Maximum shift"),
+        "probability" => t("Probabilità", "Probability"),
+        "band" => t("Altezza bande", "Band height"),
+        "seed" => t("Seme", "Seed"),
+        "offset" => t("Spostamento caratteri", "Character offset"),
+        "size" => t("Dimensione", "Size"),
+        "feather" => t("Sfumatura fasce", "Band feather"),
+        "tone" => t("Tono", "Tone"),
+        "highlights" => t("Luci", "Highlights"),
+        "hue" => t("Tonalità", "Hue"),
+        "denoise" => t("Riduzione rumore", "Noise reduction"),
+        "falloff" => t("Attenuazione", "Falloff"),
+        "length" => t("Lunghezza scie", "Trail length"),
+        "stagger" => t("Sfalsamento", "Stagger"),
+        "gleam" => t("Ombra ↔ luce", "Shadow ↔ light"),
+        "opacity" => t("Opacità", "Opacity"),
+        "zoom" => "Zoom",
+        "center_x" => t("Centro X", "Centre X"),
+        "center_y" => t("Centro Y", "Centre Y"),
+        "amount" => t("Quantità", "Amount"),
+        "softness" => t("Morbidezza", "Softness"),
+        "distance" => t("Distanza", "Distance"),
+        "red" => t("Rosso", "Red"),
+        "green" => t("Verde", "Green"),
+        "blue" => t("Blu", "Blue"),
+        "toner" => t("Polvere di toner", "Toner dust"),
+        "streaks" => t("Strisce", "Streaks"),
+        "block_shift" => t("Righe di blocchi spostate", "Shifted block rows"),
+        "channel_swap" => t("Canali scambiati", "Swapped channels"),
+        "scanline_offset" => t("Linee sfalsate", "Offset lines"),
+        "block_scramble" => t("Blocchi rimescolati", "Scrambled blocks"),
+        "interlace" => t("Interlacciamento rotto", "Broken interlace"),
+        "rotation_jitter" => t("Rotazione casuale", "Random rotation"),
+        "flicker" => t("Sfarfallio", "Flicker"),
+        "aspect" => t("Proporzione", "Aspect ratio"),
+        "black" => t("Punto del nero", "Black point"),
+        "phase" => t("Fase", "Phase"),
+        "wavelength" => t("Lunghezza d'onda", "Wavelength"),
+        "period" => t("Periodo", "Period"),
+        "split" => t("Separazione colori", "Colour split"),
+        "darkness" => t("Scurimento", "Darkening"),
+        "phosphor" => t("Fosfori RGB", "RGB phosphors"),
+        "roll" => t("Scorrimento", "Roll"),
+        "bits" => t("Bit per canale", "Bits per channel"),
+        "position" => t("Posizione banda", "Band position"),
+        "shift" => t("Slittamento", "Slip"),
+        "noise" => t("Rumore", "Noise"),
+        "bleed" => t("Sbavatura colore", "Colour bleed"),
+        "canvas" => t("Tela", "Canvas"),
+        "strokes" => t("Segni del pennello", "Brush marks"),
+        "white" => t("Punto del bianco", "White point"),
+        "x" => t("Posizione X", "Position X"),
+        "y" => t("Posizione Y", "Position Y"),
+        "rays" => t("Raggi", "Rays"),
+        "streak" => t("Striscia anamorfica", "Anamorphic streak"),
+        "halo" => t("Alone", "Halo"),
+        "ghosts" => t("Riflessi", "Ghosts"),
+        "horizon_y" => t("Altezza orizzonte", "Horizon height"),
+        "sun_x" => t("Sole X", "Sun X"),
+        "sun_y" => t("Sole Y", "Sun Y"),
+        "sun_size" => t("Dimensione sole", "Sun size"),
+        "haze" => t("Foschia", "Haze"),
+        "clouds" => t("Nuvole", "Clouds"),
+        "cloud_scale" => t("Scala nuvole", "Cloud scale"),
+        "time" => t("Tempo", "Time"),
+        "height" => t("Altezza", "Height"),
+        "count" => t("Quantità", "Amount"),
+        "jitter" => t("Variazione", "Variation"),
+        "glow" => t("Bagliore", "Glow"),
+        "drift_x" => t("Deriva X", "Drift X"),
+        "drift_y" => t("Deriva Y", "Drift Y"),
+        "twinkle" => t("Scintillio", "Twinkle"),
+        other => other,
+    };
+    match parts.first().copied() {
+        Some("effects") => {
+            let i: usize = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let fx = settings
+                .effects
+                .get(i)
+                .map(|l| crate::ui_effects::effect_label(&l.effect))
+                .unwrap_or(t("Effetto", "Effect"));
+            format!("{fx} · {name}")
+        }
+        Some("adjustments") => crate::trf!("Immagine · {name}", "Image · {name}"),
+        Some("light") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let g = settings
+                .light
+                .layers
+                .get(i)
+                .map(|l| crate::ui_light::generator_label(&l.generator))
+                .unwrap_or(t("Luce", "Light"));
+            format!("{g} · {name}")
+        }
+        Some("ascii") => format!("ASCII · {name}"),
+        Some("shapes") if parts.get(1) == Some(&"bands") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            crate::trf!(
+                "Forme · fascia {} · {name}",
+                "Shapes · band {} · {name}",
+                i + 1
+            )
+        }
+        Some("shapes") if parts.get(1) == Some(&"stops") => {
+            let i: usize = parts.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            crate::trf!(
+                "Forme · inizio fascia {}",
+                "Shapes · start of band {}",
+                i + 2
+            )
+        }
+        Some("shapes") => crate::trf!("Forme · {name}", "Shapes · {name}"),
+        _ => name.to_string(),
+    }
 }

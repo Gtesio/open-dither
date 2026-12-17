@@ -65,6 +65,33 @@ pub fn hex_color(ui: &mut Ui, hex: &mut String, fallback: dither_core::Rgb) -> b
     changed
 }
 
+/// A colour stored as `#rrggbb`, empty meaning "from the palette".
+pub fn color_or_palette(ui: &mut Ui, label: &str, hex: &mut String) {
+    row(ui, label, |ui| {
+        let mut auto = hex.is_empty();
+        if !auto {
+            hex_color(ui, hex, dither_core::Rgb(255, 255, 255));
+        }
+        if ui
+            .checkbox(
+                &mut auto,
+                crate::i18n::t("dalla palette", "from the palette"),
+            )
+            .on_hover_text(t(
+                "Usa il colore più chiaro / più scuro della palette",
+                "Use the lightest / darkest palette colour",
+            ))
+            .changed()
+        {
+            *hex = if auto {
+                String::new()
+            } else {
+                "#ffffff".into()
+            };
+        }
+    });
+}
+
 /// Solid accent button (the one primary action on screen).
 pub fn primary(ui: &mut Ui, accent: Accent, text: &str) -> Response {
     ui.add(

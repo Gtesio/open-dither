@@ -182,7 +182,7 @@ pub fn all() -> Vec<Item> {
         v.push(item(
             Cmd::AddEffect(i),
             fx,
-            crate::effects_ui::effect_label(e),
+            crate::ui_effects::effect_label(e),
         ));
     }
     for (i, e) in catalog::entries().iter().enumerate() {

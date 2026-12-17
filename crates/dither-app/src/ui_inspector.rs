@@ -1,11 +1,11 @@
 //! Right-hand inspector: algorithm, palette, adjustments and effects.
 
 use crate::catalog;
-use crate::effects_ui;
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets::{self, slider_f32, slider_u32};
-use crate::{ui_tools, App, Tool};
+use crate::{ui_algo_params, ui_ascii, ui_effects, ui_shapes};
+use crate::{App, Tool};
 use dither_core::{ColorMetric, Palette};
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
 
@@ -45,8 +45,8 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
                         });
                     widgets::separator(ui);
                     match app.tool() {
-                        Tool::Ascii => ui_tools::ascii_section(ui, &mut app.settings.ascii),
-                        Tool::Shapes => ui_tools::shapes_section(ui, &mut app.settings.shapes),
+                        Tool::Ascii => ui_ascii::ascii_section(ui, &mut app.settings.ascii),
+                        Tool::Shapes => ui_shapes::shapes_section(ui, &mut app.settings.shapes),
                         Tool::Dither | Tool::Woodcut => algorithm(app, ui),
                         Tool::Light => light(app, ui),
                     }
@@ -90,7 +90,7 @@ fn algorithm(app: &mut App, ui: &mut egui::Ui) {
         true,
         |ui| {
             crate::ui_algo::field(app, ui);
-            effects_ui::algorithm_params(ui, &mut app.settings.algorithm);
+            ui_algo_params::algorithm_params(ui, &mut app.settings.algorithm);
             slider_u32(
                 ui,
                 t("Scala pixel", "Pixel scale"),
@@ -486,7 +486,7 @@ fn effects(app: &mut App, ui: &mut egui::Ui) {
         &crate::trf!("{active} attivi", "{active} on"),
         true,
         |ui| {
-            effects_ui::effect_stack(
+            ui_effects::effect_stack(
                 ui,
                 accent,
                 &mut app.settings.effects,
