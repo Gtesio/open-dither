@@ -42,6 +42,11 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
         // Image (scrollable when larger than the view).
         let mut img_rect = Rect::NOTHING;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            // Middle button drag pans the image.
+            if ui.input(|i| i.pointer.middle_down()) && ui.rect_contains_pointer(area) {
+                ui.scroll_with_delta(ui.input(|i| i.pointer.delta()));
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
             let avail = ui.available_size();
             let pad = Vec2::new(
                 ((avail.x - size.x) / 2.0).max(margin),
