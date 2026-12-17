@@ -29,11 +29,23 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         .size(15.0)
                         .color(theme::TEXT),
                 );
+                // Menus.
+                let items = crate::commands::all();
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for title in [
+                    crate::i18n::t("File", "File"),
+                    crate::i18n::t("Modifica", "Edit"),
+                    crate::i18n::t("Vista", "View"),
+                ] {
+                    crate::commands::menu(app, ui, title, &items);
+                }
+                ui.spacing_mut().item_spacing.x = 10.0;
                 ui.label(RichText::new("/").color(theme::TEXT_FAINT));
                 match app.file_label() {
                     Some((name, dims)) => {
                         let r = ui.add(
                             egui::Label::new(RichText::new(name).color(theme::TEXT_2))
+                                .truncate()
                                 .sense(Sense::click()),
                         );
                         if r.on_hover_text(crate::i18n::t("Apri un'altra immagine (Ctrl+O)", "Open another image (Ctrl+O)")).clicked() {
@@ -54,9 +66,9 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                 }
 
                 // Mode switch, centred in the remaining space.
-                let right_w = 300.0;
+                let right_w = 470.0;
                 let avail = ui.available_width() - right_w;
-                ui.add_space((avail / 2.0 - 100.0).max(8.0));
+                ui.add_space((avail / 2.0 - 90.0).max(8.0));
                 let mut mode = u8::from(app.view_is_video());
                 let before_mode = mode;
                 egui::Frame::new()
@@ -94,7 +106,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if widgets::primary(ui, app.accent, crate::i18n::t("⬇  Esporta", "⬇  Export"))
+                    if widgets::primary(ui, app.accent, crate::i18n::t("Esporta", "Export"))
                         .on_hover_text("Ctrl+E")
                         .clicked()
                     {
@@ -104,47 +116,53 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     let preset = app.preset_name.clone().unwrap_or_else(|| crate::i18n::t("Nessuno", "None").into());
                     let pr = ui.add(
                         egui::Button::new(
-                            RichText::new(format!("Preset  {preset}  ▾")).color(theme::TEXT),
+                            RichText::new(format!("Preset · {preset}  ▾")).color(theme::TEXT),
                         )
+                        .truncate()
                         .min_size(Vec2::new(0.0, 34.0))
                         .corner_radius(8),
                     );
+                    let mut run = None;
                     egui::Popup::menu(&pr).show(|ui| {
-                        if ui.button(crate::i18n::t("Apri progetto…", "Open project…")).clicked() {
-                            app.open_project_dialog(ui.ctx());
-                        }
-                        if ui
-                            .button(crate::i18n::t("Salva progetto", "Save project"))
-                            .on_hover_text(crate::i18n::t("Immagine o video, impostazioni e timeline (Ctrl+S)", "Image or video, settings and timeline (Ctrl+S)"))
-                            .clicked()
-                        {
-                            app.save_project(false);
-                        }
-                        if ui.button(crate::i18n::t("Salva progetto con nome…", "Save project as…")).clicked() {
-                            app.save_project(true);
-                        }
-                        ui.separator();
-                        if ui
-                            .button(crate::i18n::t("Importa preset esterno…", "Import external preset…"))
-                            .on_hover_text(crate::i18n::t("Preset (.preset) o progetti in archivio zip di altre app di dithering", "Presets (.preset) or zipped projects from other dithering apps"))
-                            .clicked()
-                        {
-                            app.import_external_dialog(ui.ctx());
-                        }
-                        ui.separator();
-                        if ui.button(crate::i18n::t("Carica preset…", "Load preset…")).clicked() {
-                            app.load_preset();
-                        }
-                        if ui.button(crate::i18n::t("Salva preset…", "Save preset…")).clicked() {
-                            app.save_preset();
-                        }
-                        ui.separator();
-                        if ui.button(crate::i18n::t("Ripristina tutto", "Reset all")).clicked() {
-                            app.settings = dither_core::Settings::default();
-                            app.preset_name = None;
-                            app.family = crate::catalog::Fam::Diffusion;
+                        use crate::commands::Cmd;
+                        for (cmd, label) in [
+                            (Cmd::LoadPreset, crate::i18n::t("Carica preset…", "Load preset…")),
+                            (Cmd::SavePreset, crate::i18n::t("Salva preset…", "Save preset…")),
+                            (
+                                Cmd::ImportExternal,
+                                crate::i18n::t("Importa preset esterno…", "Import external preset…"),
+                            ),
+                            (Cmd::ResetAll, crate::i18n::t("Ripristina tutto", "Reset all")),
+                        ] {
+                            if cmd == Cmd::ResetAll {
+                                ui.separator();
+                            }
+                            if ui.button(label).clicked() {
+                                run = Some(cmd);
+                            }
                         }
                     });
+                    if let Some(c) = run {
+                        crate::commands::run(app, &ctx, c);
+                    }
+                    let k = ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(crate::i18n::t("⌕  Comandi   Ctrl K", "⌕  Commands   Ctrl K"))
+                                    .size(12.0)
+                                    .color(theme::TEXT_MUTED),
+                            )
+                            .fill(theme::APP_BG)
+                            .min_size(Vec2::new(0.0, 34.0))
+                            .corner_radius(8),
+                        )
+                        .on_hover_text(crate::i18n::t(
+                            "Cerca ed esegui qualsiasi comando, effetto o algoritmo",
+                            "Search and run any command, effect or algorithm",
+                        ));
+                    if k.clicked() {
+                        app.palette.toggle();
+                    }
                     let redo = ui
                         .add_enabled(!app.redo.is_empty(), icon_button("↷"))
                         .on_hover_text(crate::i18n::t("Ripeti (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)"));
@@ -252,14 +270,6 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                     ));
                 }
             }
-            ui.add_space(4.0);
-            let y = ui.cursor().top();
-            ui.painter().hline(
-                ui.max_rect().center().x - 16.0..=ui.max_rect().center().x + 16.0,
-                y,
-                Stroke::new(1.0, theme::BORDER),
-            );
-            ui.add_space(8.0);
             let pal: Vec<Color32> = app
                 .settings
                 .palette
@@ -268,68 +278,82 @@ pub fn rail(app: &mut App, ui: &mut egui::Ui) {
                 .take(4)
                 .map(|c| Color32::from_rgb(c.0, c.1, c.2))
                 .collect();
-            let r = rail_button(
-                ui,
-                app,
-                false,
-                true,
-                |p, rect, _| {
-                    let o = rect.center_top() + Vec2::new(-8.0, 10.0);
-                    for (i, c) in pal.iter().enumerate() {
-                        let off = Vec2::new((i % 2) as f32 * 9.0, (i / 2) as f32 * 9.0);
-                        p.rect_filled(
-                            egui::Rect::from_min_size(o + off, Vec2::splat(7.0)),
-                            1.0,
-                            *c,
-                        );
-                    }
-                },
-                "Palette",
-            );
-            if r.on_hover_text(crate::i18n::t(
-                "Editor e libreria palette",
-                "Palette editor and library",
-            ))
-            .clicked()
-            {
-                app.palette_editor = Some(crate::palette_editor::PaletteEditor::new(
-                    &app.settings.palette,
-                ));
-            }
-            let r = rail_button(
-                ui,
-                app,
-                false,
-                true,
-                |p, rect, col| {
-                    p.text(
-                        rect.center_top() + Vec2::new(0.0, 18.0),
-                        egui::Align2::CENTER_CENTER,
-                        "⧉",
-                        egui::FontId::proportional(17.0),
-                        col,
-                    );
-                },
-                "Batch",
-            );
-            if r.on_hover_text(crate::i18n::t("Elabora una cartella", "Process a folder"))
-                .clicked()
-            {
-                app.show_dialog = true;
-                app.dialog_tab = DialogTab::Batch;
-            }
+            // Utilities, at the bottom: they open windows rather than change the tool.
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 let r = ui.add(
                     egui::Button::new(RichText::new("⚙").size(18.0).color(theme::TEXT_MUTED))
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE)
-                        .min_size(Vec2::new(52.0, 44.0)),
+                        .min_size(Vec2::new(52.0, 40.0)),
                 );
                 if r.on_hover_text(crate::i18n::t("Impostazioni", "Settings"))
                     .clicked()
                 {
                     app.show_settings = true;
                 }
+                let r = rail_button(
+                    ui,
+                    app,
+                    false,
+                    true,
+                    |p, rect, col| {
+                        p.text(
+                            rect.center_top() + Vec2::new(0.0, 18.0),
+                            egui::Align2::CENTER_CENTER,
+                            "⧉",
+                            egui::FontId::proportional(17.0),
+                            col,
+                        );
+                    },
+                    "Batch",
+                );
+                if r.on_hover_text(crate::i18n::t("Elabora una cartella", "Process a folder"))
+                    .clicked()
+                {
+                    app.show_dialog = true;
+                    app.dialog_tab = DialogTab::Batch;
+                }
+                let r = rail_button(
+                    ui,
+                    app,
+                    false,
+                    true,
+                    |p, rect, _| {
+                        let o = rect.center_top() + Vec2::new(-8.0, 10.0);
+                        for (i, c) in pal.iter().enumerate() {
+                            let off = Vec2::new((i % 2) as f32 * 9.0, (i / 2) as f32 * 9.0);
+                            p.rect_filled(
+                                egui::Rect::from_min_size(o + off, Vec2::splat(7.0)),
+                                1.0,
+                                *c,
+                            );
+                        }
+                    },
+                    "Palette",
+                );
+                if r.on_hover_text(crate::i18n::t(
+                    "Editor e libreria palette",
+                    "Palette editor and library",
+                ))
+                .clicked()
+                {
+                    app.palette_editor = Some(crate::palette_editor::PaletteEditor::new(
+                        &app.settings.palette,
+                    ));
+                }
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(crate::i18n::t("UTILITÀ", "UTILITIES"))
+                        .size(8.0)
+                        .color(theme::TEXT_FAINT)
+                        .extra_letter_spacing(0.6),
+                );
+                let y = ui.cursor().bottom() - 6.0;
+                ui.painter().hline(
+                    ui.max_rect().center().x - 16.0..=ui.max_rect().center().x + 16.0,
+                    y,
+                    Stroke::new(1.0, theme::BORDER),
+                );
             });
         });
 }
@@ -396,8 +420,8 @@ pub fn footer(app: &mut App, ui: &mut egui::Ui) {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     ui.label(small(
                         crate::i18n::t(
-                            "Ctrl+rotella: zoom · Spazio: originale · Ctrl+Z: annulla",
-                            "Ctrl+wheel: zoom · Space: original · Ctrl+Z: undo",
+                            "Doppio clic su uno slider: predefinito · Spazio: originale · Ctrl+K: comandi",
+                            "Double-click a slider: default · Space: original · Ctrl+K: commands",
                         )
                         .into(),
                     ));

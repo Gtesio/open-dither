@@ -472,6 +472,38 @@ fn shape_picker(ui: &mut Ui, shape: &mut DotShape) -> bool {
     .inner
 }
 
+/// Groups of the "add effect" menu: (Italian, English) titles.
+const EFFECT_GROUPS: [(&str, &str); 4] = [
+    ("Luce", "Light"),
+    ("Colore e lente", "Colour and lens"),
+    ("Glitch", "Glitch"),
+    ("Grana e texture", "Grain and texture"),
+];
+
+fn effect_group(e: &Effect) -> usize {
+    match e {
+        Effect::Glow { .. } | Effect::EpsilonGlow { .. } | Effect::NeoGlow { .. } => 0,
+        Effect::Tint { .. }
+        | Effect::ChannelShift { .. }
+        | Effect::ChromaticAberration { .. }
+        | Effect::LensCurve { .. }
+        | Effect::Vignette { .. } => 1,
+        Effect::JpegGlitch { .. }
+        | Effect::PixelSort { .. }
+        | Effect::RowShift { .. }
+        | Effect::Waveform { .. }
+        | Effect::BitCrush { .. }
+        | Effect::Vhs { .. }
+        | Effect::Scanlines { .. } => 2,
+        Effect::Paper { .. }
+        | Effect::Noise { .. }
+        | Effect::Grain { .. }
+        | Effect::Subtexture { .. }
+        | Effect::Photocopy { .. }
+        | Effect::Paint { .. } => 3,
+    }
+}
+
 pub fn effect_label(e: &Effect) -> &'static str {
     match e {
         Effect::ChromaticAberration { .. } => {
@@ -1525,15 +1557,72 @@ pub fn effect_stack(
             widgets::dashed(ui, crate::i18n::t("+ Aggiungi effetto", "+ Add effect"))
         })
         .inner;
-    egui::Popup::menu(&add).show(|ui| {
-        for e in Effect::all() {
-            if ui.button(effect_label(&e)).clicked() {
+    egui::Popup::menu(&add)
+        .width(260.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let qid = ui.make_persistent_id("fx-search");
+            let mut q: String = ui.data_mut(|d| d.get_temp(qid)).unwrap_or_default();
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut q)
+                    .hint_text(crate::i18n::t("Cerca un effetto…", "Search effects…"))
+                    .desired_width(f32::INFINITY),
+            );
+            if !r.has_focus() && q.is_empty() {
+                r.request_focus();
+            }
+            let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let ql = q.to_lowercase();
+            let all: Vec<Effect> = Effect::all()
+                .into_iter()
+                .filter(|e| ql.is_empty() || effect_label(e).to_lowercase().contains(&ql))
+                .collect();
+            let mut add_one = None;
+            if enter {
+                add_one = all.first().cloned();
+            }
+            egui::ScrollArea::vertical()
+                .max_height(380.0)
+                .show(ui, |ui| {
+                    for (g, title) in EFFECT_GROUPS.iter().enumerate() {
+                        let items: Vec<&Effect> =
+                            all.iter().filter(|e| effect_group(e) == g).collect();
+                        if items.is_empty() {
+                            continue;
+                        }
+                        widgets::overline(ui, crate::i18n::t(title.0, title.1));
+                        for e in items {
+                            if ui
+                                .add(
+                                    egui::Button::new(effect_label(e))
+                                        .fill(egui::Color32::TRANSPARENT)
+                                        .min_size(egui::vec2(ui.available_width(), 26.0)),
+                                )
+                                .clicked()
+                            {
+                                add_one = Some(e.clone());
+                            }
+                        }
+                    }
+                    if all.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::t(
+                                "Nessun effetto trovato.",
+                                "No effect found.",
+                            ))
+                            .color(theme::TEXT_MUTED),
+                        );
+                    }
+                });
+            if let Some(e) = add_one {
                 log::debug!("effect added: {}", e.label());
                 layers.push(Layer::new(e));
                 *selected = Some(layers.len() - 1);
                 changed = true;
+                q.clear();
+                ui.close();
             }
-        }
-    });
+            ui.data_mut(|d| d.insert_temp(qid, q));
+        });
     changed
 }

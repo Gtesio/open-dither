@@ -101,6 +101,7 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Open an image, video, project or external preset from the command line or by dropping it | ✅ |
 | Optional log file (Settings, `--log`, `DITHER_FORGE_LOG`), crash reports with backtrace | ✅ |
 | «Forgia» interface (English and Italian UI, dark theme, Inter / Space Grotesk / JetBrains Mono fonts, OFL) | ✅ |
+| Compact parameter rows (typed values, default tick, ↺), algorithm browser with thumbnails, search, favourites and recents, grouped effect menu with search, File/Edit/View menus, Ctrl+K command palette, resizable inspector | ✅ |
 | Accent colour selectable in Settings (6 presets + custom, ember orange by default) | ✅ |
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y), drag-and-drop to open, drag to reorder effects | ✅ |
 | Export / Batch window with format cards and per-file batch status | ✅ |

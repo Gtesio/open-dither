@@ -1,6 +1,6 @@
 //! Right-hand inspector: algorithm, palette, adjustments and effects.
 
-use crate::catalog::{self, Fam};
+use crate::catalog;
 use crate::effects_ui;
 use crate::theme;
 use crate::widgets::{self, slider_f32, slider_u32};
@@ -12,11 +12,14 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
     let frame = egui::Frame::new()
         .fill(theme::PANEL)
         .stroke(Stroke::new(1.0, theme::BORDER));
-    egui::Panel::right("inspector")
-        .exact_size(348.0)
-        .resizable(false)
+    let width = app.prefs.inspector_width.unwrap_or(360.0);
+    let shown = egui::Panel::right("inspector")
+        .default_size(width)
+        .size_range(320.0..=560.0)
+        .resizable(true)
         .frame(frame)
         .show(ui, |ui| {
+            app.inspector_left_top = ui.max_rect().left_top();
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .show(ui, |ui| {
@@ -71,113 +74,42 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
                     effects(app, ui);
                 });
         });
+    // Remember the width the user dragged the panel to.
+    let w = shown.response.rect.width().round();
+    if (w - width).abs() > 1.0 && !ui.input(|i| i.pointer.any_down()) {
+        app.prefs.inspector_width = Some(w);
+        app.prefs.save();
+    }
 }
 
 fn algorithm(app: &mut App, ui: &mut egui::Ui) {
     let entries = catalog::entries();
-    let (cur_fam, cur_label) = catalog::identify(&app.settings.algorithm);
-    widgets::section(
+    let shown = app
+        .algo
+        .hover_restore
+        .clone()
+        .unwrap_or_else(|| app.settings.algorithm.clone());
+    let (cur_fam, cur_label) = catalog::identify(&shown);
+    let entry = entries
+        .iter()
+        .find(|e| e.fam == cur_fam && e.label == cur_label);
+    // Modified: parameters differ from the catalogue entry, or a pixel scale is set.
+    let modified = entry.is_some_and(|e| catalog::switch(&e.algorithm, &shown) != e.algorithm)
+        || app.settings.scale != 1;
+    let reset = widgets::section_ex(
         ui,
         "sec-alg",
         crate::i18n::t("Algoritmo", "Algorithm"),
-        cur_label,
+        if modified {
+            crate::i18n::t("modificato", "modified")
+        } else {
+            cur_label
+        },
+        modified,
         true,
         |ui| {
-            // Family grid.
-            let w = (ui.available_width() - 6.0) / 2.0;
-            egui::Grid::new("fams")
-                .num_columns(2)
-                .spacing([6.0, 6.0])
-                .show(ui, |ui| {
-                    for (i, f) in Fam::ALL.iter().enumerate() {
-                        let n = entries.iter().filter(|e| e.fam == *f).count();
-                        let on = app.family == *f;
-                        let r = widgets::card(ui, app.accent, on, Vec2::new(w, 32.0), |ui, fg| {
-                            ui.horizontal_centered(|ui| {
-                                ui.label(RichText::new(f.label()).size(12.0).color(fg));
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            RichText::new(n.to_string())
-                                                .monospace()
-                                                .size(11.0)
-                                                .color(fg.gamma_multiply(0.75)),
-                                        );
-                                    },
-                                );
-                            });
-                        });
-                        if r.clicked() && !on {
-                            app.family = *f;
-                            if cur_fam != *f {
-                                if let Some(first) = entries.iter().find(|e| e.fam == *f) {
-                                    app.settings.algorithm =
-                                        catalog::switch(&app.settings.algorithm, &first.algorithm);
-                                }
-                            }
-                        }
-                        if i % 2 == 1 {
-                            ui.end_row();
-                        }
-                    }
-                });
-            ui.add_space(4.0);
-            // Algorithms of the family.
-            egui::Frame::new()
-                .fill(theme::APP_BG)
-                .stroke(Stroke::new(1.0, theme::BORDER))
-                .corner_radius(8)
-                .inner_margin(egui::Margin::same(4))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    egui::ScrollArea::vertical()
-                        .id_salt("alg-list")
-                        .max_height(176.0)
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            for e in entries.iter().filter(|e| e.fam == app.family) {
-                                let on = cur_label == e.label && cur_fam == e.fam;
-                                let (rect, r) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 28.0),
-                                    Sense::click(),
-                                );
-                                let p = ui.painter();
-                                if on {
-                                    p.rect_filled(rect, 5.0, theme::BORDER);
-                                } else if r.hovered() {
-                                    p.rect_filled(rect, 5.0, theme::CONTROL);
-                                }
-                                p.circle_filled(
-                                    rect.left_center() + Vec2::new(11.0, 0.0),
-                                    3.0,
-                                    if on {
-                                        app.accent.base
-                                    } else {
-                                        Color32::from_rgb(0x3A, 0x3A, 0x44)
-                                    },
-                                );
-                                p.text(
-                                    rect.left_center() + Vec2::new(22.0, 0.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    e.label,
-                                    egui::FontId::proportional(12.0),
-                                    if on {
-                                        theme::TEXT
-                                    } else {
-                                        Color32::from_rgb(0xB5, 0xB1, 0xC2)
-                                    },
-                                );
-                                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    app.settings.algorithm =
-                                        catalog::switch(&app.settings.algorithm, &e.algorithm);
-                                }
-                            }
-                        });
-                });
-            ui.add_space(6.0);
+            crate::ui_algo::field(app, ui);
             effects_ui::algorithm_params(ui, &mut app.settings.algorithm);
-            ui.add_space(2.0);
             slider_u32(
                 ui,
                 crate::i18n::t("Scala pixel", "Pixel scale"),
@@ -188,6 +120,12 @@ fn algorithm(app: &mut App, ui: &mut egui::Ui) {
             );
         },
     );
+    if reset {
+        if let Some(e) = entry {
+            app.settings.algorithm = e.algorithm.clone();
+        }
+        app.settings.scale = 1;
+    }
 }
 
 fn palette(app: &mut App, ui: &mut egui::Ui) {
@@ -421,11 +359,12 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
     } else {
         crate::trf!("{modified} modificate", "{modified} changed")
     };
-    widgets::section(
+    let reset = widgets::section_ex(
         ui,
         "sec-adj",
         crate::i18n::t("Regolazioni immagine", "Image adjustments"),
         &summary,
+        modified > 0,
         false,
         |ui| {
             let a = &mut app.settings.adjustments;
@@ -524,40 +463,29 @@ fn adjustments(app: &mut App, ui: &mut egui::Ui) {
                 pct,
             );
             crate::widgets::curve_editor(ui, app.accent, &mut a.curve);
-            ui.columns(2, |cols| {
-                let full = Vec2::new(cols[0].available_width(), 30.0);
-                let inv = a.invert;
-                if cols[0]
-                    .add(
-                        egui::Button::new(
-                            RichText::new(if inv {
-                                crate::i18n::t("Inverti ✓", "Invert ✓")
-                            } else {
-                                crate::i18n::t("Inverti", "Invert")
-                            })
-                            .size(12.0),
-                        )
-                        .selected(inv)
-                        .min_size(full),
+            let inv = a.invert;
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new(if inv {
+                            crate::i18n::t("Inverti ✓", "Invert ✓")
+                        } else {
+                            crate::i18n::t("Inverti", "Invert")
+                        })
+                        .size(12.0),
                     )
-                    .clicked()
-                {
-                    a.invert = !a.invert;
-                }
-                if cols[1]
-                    .add(
-                        egui::Button::new(
-                            RichText::new(crate::i18n::t("Ripristina", "Reset")).size(12.0),
-                        )
-                        .min_size(full),
-                    )
-                    .clicked()
-                {
-                    *a = Default::default();
-                }
-            });
+                    .selected(inv)
+                    .min_size(Vec2::new(ui.available_width(), 30.0)),
+                )
+                .clicked()
+            {
+                a.invert = !a.invert;
+            }
         },
     );
+    if reset {
+        app.settings.adjustments = Default::default();
+    }
 }
 
 fn light(app: &mut App, ui: &mut egui::Ui) {
