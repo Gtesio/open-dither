@@ -111,10 +111,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
                     };
                 }
             });
-            if !matches!(
-                s.charset,
-                Charset::Braille | Charset::Arrows | Charset::Text
-            ) {
+            if !s.charset.uses_threshold() {
                 row(ui, t("Distribuzione", "Distribution"), |ui| {
                     widgets::segmented(
                         ui,
@@ -154,10 +151,7 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
                 0.0,
                 |v| format!("{:+.0}%", v * 100.0),
             );
-            if matches!(
-                s.charset,
-                Charset::Braille | Charset::Arrows | Charset::Text
-            ) {
+            if s.charset.uses_threshold() {
                 slider_f32(
                     ui,
                     t("Soglia", "Threshold"),

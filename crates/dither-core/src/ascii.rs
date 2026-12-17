@@ -103,9 +103,9 @@ impl Charset {
             Charset::Text | Charset::Custom => "",
         }
     }
-    /// True for sets whose text is the user's string.
-    pub fn uses_custom(self) -> bool {
-        matches!(self, Charset::Text | Charset::Custom)
+    /// Sets drawn by a brightness threshold instead of a character ramp.
+    pub fn uses_threshold(self) -> bool {
+        matches!(self, Charset::Braille | Charset::Arrows | Charset::Text)
     }
 }
 

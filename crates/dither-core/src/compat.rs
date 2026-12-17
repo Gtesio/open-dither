@@ -17,9 +17,8 @@ use crate::timeline::{Interp, Timeline};
 use crate::{Algorithm, Mode, Palette, Rgb, Settings};
 use serde_json::Value;
 
-/// File-format identifiers: the third-party format names itself this way, so these
-/// literals are needed to recognise its files.
-///
+// Format identifiers as written in the files themselves (needed to recognise them).
+
 /// `type` of a preset file.
 const PRESET_TYPE: &str = "dither-boy-preset";
 /// `type` of a project's `project.json`.
