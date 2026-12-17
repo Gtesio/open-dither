@@ -27,6 +27,7 @@ mod ui_dialogs;
 mod ui_effects;
 mod ui_inspector;
 mod ui_light;
+mod ui_remap;
 mod ui_shapes;
 mod ui_shell;
 mod ui_timeline;
@@ -84,7 +85,8 @@ impl eframe::App for App {
                 self.shown_generation = done.generation;
                 match &done.image {
                     Ok(img) => {
-                        self.tex_result = Some(to_texture(&ctx, "result", img));
+                        self.result_img = Some(std::sync::Arc::new(img.clone()));
+                        self.refresh_result(&ctx);
                         self.last_millis = done.millis;
                     }
                     Err(e) => self.status = crate::trf!("Errore: {e}", "Error: {e}"),
@@ -105,6 +107,9 @@ impl eframe::App for App {
         ui_inspector::inspector(self, ui);
         ui_canvas::canvas(self, ui);
         ui_algo::window(self, &ctx);
+        if std::mem::take(&mut self.remap_dirty) {
+            self.refresh_result(&ctx);
+        }
         commands::palette_window(self, &ctx);
         ui_dialogs::windows(self, &ctx);
         self.video_autokey(&before);

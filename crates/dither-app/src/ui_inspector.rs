@@ -216,6 +216,8 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
             }
             if let Some(p) = picked {
                 app.settings.palette = p;
+                app.settings.remap = Default::default();
+                app.highlight = None;
                 app.selected_swatch = 0;
             }
 
@@ -246,6 +248,9 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
             });
             if uses_palette && n > 0 {
                 tonal_map(ui, &pal, app.settings.metric);
+            }
+            if uses_palette && n > 0 {
+                crate::ui_remap::section(app, ui);
             }
             if let Some(c) = pal.colors.get(app.selected_swatch) {
                 ui.horizontal(|ui| {

@@ -26,6 +26,7 @@ pub mod palette_edit;
 pub mod preset;
 #[cfg(feature = "serde")]
 pub mod project;
+pub mod remap;
 pub mod shapes;
 #[cfg(feature = "serde")]
 pub mod timeline;
@@ -38,6 +39,7 @@ pub use dither::Algorithm;
 pub use effects::{Effect, Layer, Stage};
 pub use light::LightSettings;
 pub use palette::{Palette, Rgb};
+pub use remap::Remap;
 pub use shapes::ShapeSettings;
 
 /// What the last stage of the pipeline draws.
@@ -64,6 +66,8 @@ pub struct Settings {
     pub algorithm: Algorithm,
     pub palette: Palette,
     pub metric: ColorMetric,
+    /// Replacements for palette colours in the finished image.
+    pub remap: Remap,
     /// Pixel size of the dither: the image is processed at `1/scale` resolution and
     /// scaled back up with nearest-neighbour, giving chunky pixels.
     pub scale: u32,
@@ -83,6 +87,7 @@ impl Default for Settings {
             algorithm: Algorithm::default(),
             palette: Palette::black_white(),
             metric: ColorMetric::default(),
+            remap: Remap::default(),
             scale: 1,
             effects: Vec::new(),
             mode: Mode::Dither,
@@ -163,15 +168,17 @@ pub fn process_cells(input: &Image, settings: &Settings) -> Image {
 
 /// The dither / ASCII / shapes stage on an already prepared image.
 fn render(work: Image, settings: &Settings) -> Image {
-    match settings.mode {
+    let mut out = match settings.mode {
         Mode::Dither => settings
             .algorithm
             .apply(&work, &settings.palette, settings.metric),
         Mode::Ascii => ascii::convert(&work, &settings.ascii, &settings.palette, settings.metric)
             .render(work.width(), work.height()),
         Mode::Shapes => shapes::render(&work, &settings.shapes, &settings.palette, settings.metric),
-        Mode::Clean => work,
-    }
+        Mode::Clean => return work,
+    };
+    settings.remap.apply(&settings.palette, &mut out);
+    out
 }
 
 /// The ASCII art for `input` (adjustments and "before" effects applied), for text export.

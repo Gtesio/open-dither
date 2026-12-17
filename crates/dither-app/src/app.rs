@@ -118,6 +118,15 @@ pub struct App {
     pub shown_generation: u64,
     pub last_millis: u128,
     pub tex_result: Option<egui::TextureHandle>,
+    /// Last result image, kept for the colour shares and the highlight view.
+    pub result_img: Option<std::sync::Arc<dither_core::Image>>,
+    /// Share (%) of each palette colour in the result.
+    pub presence: Vec<f32>,
+    /// Palette colour whose pixels are highlighted on the canvas.
+    pub highlight: Option<usize>,
+    pub remap_advanced: bool,
+    /// The mapping or highlight changed: rebuild the result texture next frame.
+    pub remap_dirty: bool,
     pub tex_original: Option<egui::TextureHandle>,
     pub compare: Compare,
     /// Split position, 0..1 of the image width.
@@ -256,6 +265,11 @@ impl App {
             shown_generation: 0,
             last_millis: 0,
             tex_result: None,
+            result_img: None,
+            presence: Vec::new(),
+            highlight: None,
+            remap_advanced: false,
+            remap_dirty: false,
             tex_original: None,
             compare: Compare::Split,
             split: 0.5,
