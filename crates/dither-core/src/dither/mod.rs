@@ -4,6 +4,7 @@
 //! family's enum (or a new family to [`Algorithm`]) and handle it in [`Algorithm::apply`].
 
 pub mod diffusion;
+pub mod glitch;
 pub mod ordered;
 pub mod screen;
 mod special;
@@ -12,6 +13,7 @@ pub mod woodcut;
 use crate::color::{ColorMetric, Matcher};
 use crate::{Image, Palette};
 pub use diffusion::Kernel;
+pub use glitch::LineAxis;
 pub use ordered::Matrix;
 pub use screen::{DotShape, ModulationMode};
 pub use woodcut::{WoodcutParams, WoodcutStyle};
@@ -104,6 +106,43 @@ pub enum Algorithm {
         /// Line period in pixels.
         spacing: f32,
     },
+    /// Diffusion drawn as lines along `axis`, with round orbs that bend and light them.
+    /// Values are 0..100 unless noted.
+    OrbDiffuse {
+        axis: LineAxis,
+        /// Higher = darker, more gaps between lines.
+        threshold: f32,
+        /// Line width in pixels (1..10).
+        line_scale: f32,
+        orb_count: u32,
+        orb_size: f32,
+        orb_intensity: f32,
+        /// Variation between orbs.
+        orb_random: f32,
+        /// Moves the orbs (-100..100, % of the image); animate it to make them float.
+        orb_offset: f32,
+        /// Move the orbs across the lines instead of along them.
+        orb_direction: bool,
+        seed: u32,
+    },
+    /// Contrast-aware diffusion (Li & Mould) drawn as lines along `axis`.
+    ContrastAware {
+        axis: LineAxis,
+        threshold: f32,
+        line_scale: f32,
+        /// Distance falloff exponent (0.5..4): higher keeps tones, lower sharpens edges.
+        falloff: f32,
+    },
+    /// Atkinson diffusion modulated by JPEG-like block patterns, with displaced blocks.
+    ArtifactModulation {
+        /// 0..10.
+        strength: f32,
+        /// Block size in pixels.
+        block: f32,
+        /// 0..1, share of displaced blocks.
+        glitch: f32,
+        seed: u32,
+    },
     /// Medieval woodcut styles: ink lines and solid blacks carved from the image.
     Woodcut {
         style: WoodcutStyle,
@@ -175,6 +214,9 @@ impl Algorithm {
             Algorithm::Riemersma { .. } => "Riemersma".into(),
             Algorithm::Ostromoukhov { .. } => "Ostromoukhov".into(),
             Algorithm::AtkinsonLines { .. } => "Atkinson line modulation".into(),
+            Algorithm::OrbDiffuse { axis, .. } => format!("Orb diffuse {axis:?}"),
+            Algorithm::ContrastAware { axis, .. } => format!("Contrast aware {axis:?}"),
+            Algorithm::ArtifactModulation { .. } => "Artifact modulation".into(),
             Algorithm::Woodcut { style, .. } => style.label().into(),
         }
     }
@@ -186,7 +228,10 @@ impl Algorithm {
             | Algorithm::Riemersma { .. }
             | Algorithm::Ostromoukhov { .. }
             | Algorithm::ModulatedDiffusion { .. }
-            | Algorithm::AtkinsonLines { .. } => Family::ErrorDiffusion,
+            | Algorithm::AtkinsonLines { .. }
+            | Algorithm::OrbDiffuse { .. }
+            | Algorithm::ContrastAware { .. }
+            | Algorithm::ArtifactModulation { .. } => Family::ErrorDiffusion,
             Algorithm::Ordered { .. } => Family::Ordered,
             Algorithm::Woodcut { .. } => Family::Woodcut,
             _ => Family::Screen,
@@ -260,6 +305,11 @@ impl Algorithm {
                 spacing: 4.0,
             },
         ]);
+        for axis in [LineAxis::X, LineAxis::Y] {
+            v.push(Algorithm::orb_diffuse(axis));
+            v.push(Algorithm::contrast_aware(axis));
+        }
+        v.push(Algorithm::artifact_modulation());
         v.extend(WoodcutStyle::ALL.iter().map(|&style| Algorithm::Woodcut {
             style,
             spacing: 6.0,
@@ -268,6 +318,39 @@ impl Algorithm {
             tint: false,
         }));
         v
+    }
+
+    pub fn orb_diffuse(axis: LineAxis) -> Algorithm {
+        Algorithm::OrbDiffuse {
+            axis,
+            threshold: 50.0,
+            line_scale: 1.0,
+            orb_count: 8,
+            orb_size: 20.0,
+            orb_intensity: 60.0,
+            orb_random: 0.0,
+            orb_offset: 0.0,
+            orb_direction: false,
+            seed: 1,
+        }
+    }
+
+    pub fn contrast_aware(axis: LineAxis) -> Algorithm {
+        Algorithm::ContrastAware {
+            axis,
+            threshold: 50.0,
+            line_scale: 1.0,
+            falloff: 2.6,
+        }
+    }
+
+    pub fn artifact_modulation() -> Algorithm {
+        Algorithm::ArtifactModulation {
+            strength: 4.0,
+            block: 8.0,
+            glitch: 0.05,
+            seed: 1,
+        }
     }
 
     pub fn apply(&self, input: &Image, palette: &Palette, metric: ColorMetric) -> Image {
@@ -334,6 +417,46 @@ impl Algorithm {
                 bias,
                 spacing,
             } => special::atkinson_lines(input, palette, m, strength, bias, spacing),
+            Algorithm::OrbDiffuse {
+                axis,
+                threshold,
+                line_scale,
+                orb_count,
+                orb_size,
+                orb_intensity,
+                orb_random,
+                orb_offset,
+                orb_direction,
+                seed,
+            } => glitch::orb_diffuse(
+                input,
+                palette,
+                m,
+                &glitch::OrbParams {
+                    axis,
+                    threshold,
+                    line_scale,
+                    orb_count,
+                    orb_size,
+                    orb_intensity,
+                    orb_random,
+                    orb_offset,
+                    orb_direction,
+                    seed,
+                },
+            ),
+            Algorithm::ContrastAware {
+                axis,
+                threshold,
+                line_scale,
+                falloff,
+            } => glitch::contrast_aware(input, palette, m, axis, threshold, line_scale, falloff),
+            Algorithm::ArtifactModulation {
+                strength,
+                block,
+                glitch: g,
+                seed,
+            } => glitch::artifact_modulation(input, palette, m, strength, block, g, seed),
             Algorithm::Woodcut {
                 style,
                 spacing,

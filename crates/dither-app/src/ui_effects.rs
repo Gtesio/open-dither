@@ -225,6 +225,7 @@ fn group_label(g: Group) -> &'static str {
         Group::Lens => t("Colore e lente", "Colour and lens"),
         Group::Glitch => "Glitch",
         Group::Texture => t("Grana e texture", "Grain and texture"),
+        Group::Animated => t("Animati", "Animated"),
     }
 }
 
@@ -251,6 +252,7 @@ pub fn effect_label(e: &Effect) -> &'static str {
         Effect::BitCrush { .. } => "Bit crush",
         Effect::Vhs { .. } => t("Tracking VHS", "VHS tracking"),
         Effect::Paint { .. } => t("Pittura (mixed media)", "Paint (mixed media)"),
+        Effect::TemporalVariation { .. } => t("Variazione temporale", "Temporal variation"),
     }
 }
 
@@ -885,6 +887,60 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
                 pct,
             );
             c |= seed(ui, s);
+        }
+        Effect::TemporalVariation {
+            pattern,
+            intensity,
+            speed,
+            scale,
+            ..
+        } => {
+            use dither_core::dither::Matrix;
+            row(ui, "Pattern", |ui| {
+                egui::ComboBox::from_id_salt("tv-pattern")
+                    .width(150.0)
+                    .selected_text(crate::catalog::matrix_label(*pattern))
+                    .show_ui(ui, |ui| {
+                        for m in [
+                            Matrix::BlueNoise,
+                            Matrix::WhiteNoise,
+                            Matrix::Bayer8,
+                            Matrix::InterleavedGradient,
+                        ] {
+                            c |= ui
+                                .selectable_value(pattern, m, crate::catalog::matrix_label(m))
+                                .changed();
+                        }
+                    });
+            });
+            c |= slider_f32(
+                ui,
+                t("Intensità", "Intensity"),
+                intensity,
+                0.0..=5.0,
+                1.0,
+                num,
+            );
+            c |= slider_f32(
+                ui,
+                t(
+                    "Velocità (cambi per fotogramma)",
+                    "Speed (changes per frame)",
+                ),
+                speed,
+                0.0..=4.0,
+                1.0,
+                num,
+            );
+            c |= slider_f32(ui, t("Scala", "Scale"), scale, 1.0..=16.0, 1.0, px);
+            ui.label(
+                RichText::new(t(
+                    "Si vede in riproduzione e nei video esportati: va lasciato «Prima del dithering».",
+                    "Shows in playback and exported videos: keep it “Before dithering”.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
         }
     }
     c

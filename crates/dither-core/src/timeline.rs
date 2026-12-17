@@ -123,9 +123,16 @@ impl Timeline {
         self.evaluate(base, frame, false)
     }
 
-    /// `base` with every animated value set for `frame`, and seeds advanced.
+    /// `base` with every animated value set for `frame`, seeds advanced and the frame
+    /// passed to animated effects.
     pub fn settings_at(&self, base: &Settings, frame: u32) -> Settings {
-        self.evaluate(base, frame, true)
+        let mut s = self.evaluate(base, frame, true);
+        for l in &mut s.effects {
+            if let crate::Effect::TemporalVariation { frame: f, .. } = &mut l.effect {
+                *f = frame;
+            }
+        }
+        s
     }
 
     fn evaluate(&self, base: &Settings, frame: u32, reseed: bool) -> Settings {
