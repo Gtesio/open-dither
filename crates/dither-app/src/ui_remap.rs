@@ -132,6 +132,9 @@ pub fn section(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     }
+    if app.remap_advanced {
+        changed |= ranges_ui(app, ui);
+    }
     if !app.settings.remap.is_identity()
         && ui.button(t("Azzera mappatura", "Clear mapping")).clicked()
     {
@@ -176,4 +179,87 @@ fn share_bar(ui: &mut egui::Ui, pct: f32, c: Rgb) {
             .size(10.0)
             .color(theme::TEXT_MUTED),
     );
+}
+
+/// Rules that replace every palette colour in a hue / lightness range.
+fn ranges_ui(app: &mut App, ui: &mut egui::Ui) -> bool {
+    use dither_core::remap::RangeRule;
+    let mut changed = false;
+    crate::widgets::overline(ui, t("Per intervallo", "By range"));
+    let mut remove = None;
+    for (k, r) in app.settings.remap.ranges.iter_mut().enumerate() {
+        egui::Frame::new()
+            .stroke(Stroke::new(1.0, theme::BORDER))
+            .corner_radius(8)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(t("Tinta", "Hue"));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.hue_from)
+                                .range(0.0..=360.0)
+                                .suffix("°"),
+                        )
+                        .changed();
+                    ui.label("–");
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.hue_to)
+                                .range(0.0..=720.0)
+                                .suffix("°"),
+                        )
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label(t("Luminosità", "Lightness"));
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.light_from)
+                                .range(0.0..=1.0)
+                                .speed(0.01),
+                        )
+                        .changed();
+                    ui.label("–");
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut r.light_to)
+                                .range(0.0..=1.0)
+                                .speed(0.01),
+                        )
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("→");
+                    changed |= ui.color_edit_button_srgb(&mut r.color).changed();
+                    let mut a = r.amount * 100.0;
+                    if ui
+                        .add(egui::Slider::new(&mut a, 0.0..=100.0).suffix("%").integer())
+                        .changed()
+                    {
+                        r.amount = a / 100.0;
+                        changed = true;
+                    }
+                    if ui.small_button("✕").clicked() {
+                        remove = Some(k);
+                    }
+                });
+            });
+    }
+    if let Some(k) = remove {
+        app.settings.remap.ranges.remove(k);
+        changed = true;
+    }
+    if ui
+        .button(t("+ Regola per intervallo", "+ Range rule"))
+        .on_hover_text(t(
+            "Sostituisce tutti i colori della palette con tinta e luminosità nell'intervallo (es. tutti i blu). I colori impostati a mano hanno la precedenza.",
+            "Replaces every palette colour whose hue and lightness fall in the range (e.g. all blues). Colours set by hand take precedence.",
+        ))
+        .clicked()
+    {
+        app.settings.remap.ranges.push(RangeRule::new([255, 0, 0]));
+        changed = true;
+    }
+    changed
 }

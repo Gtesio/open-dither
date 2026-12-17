@@ -12,16 +12,79 @@ pub struct Entry {
     pub amount: f32,
 }
 
+/// Replaces every palette colour whose hue (degrees, may wrap past 360) and lightness
+/// (0..=1) fall in the given ranges. Explicit per-colour entries win over ranges.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RangeRule {
+    pub hue_from: f32,
+    pub hue_to: f32,
+    pub light_from: f32,
+    pub light_to: f32,
+    pub color: [u8; 3],
+    pub amount: f32,
+}
+
+impl RangeRule {
+    pub fn new(color: [u8; 3]) -> Self {
+        Self {
+            hue_from: 0.0,
+            hue_to: 360.0,
+            light_from: 0.0,
+            light_to: 1.0,
+            color,
+            amount: 1.0,
+        }
+    }
+
+    pub fn matches(&self, c: Rgb) -> bool {
+        let (h, s, l) = hsl(c);
+        if l < self.light_from || l > self.light_to {
+            return false;
+        }
+        if self.hue_to - self.hue_from >= 360.0 {
+            return true;
+        }
+        // Greys have no hue, so a hue-restricted rule skips them.
+        if s < 0.08 {
+            return false;
+        }
+        let span = (self.hue_to - self.hue_from).rem_euclid(360.0);
+        (h - self.hue_from).rem_euclid(360.0) <= span
+    }
+}
+
+/// Hue (degrees), saturation and lightness (0..=1) of an sRGB colour.
+pub fn hsl(c: Rgb) -> (f32, f32, f32) {
+    let (r, g, b) = (c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (mx + mn) / 2.0;
+    let d = mx - mn;
+    if d < 1e-6 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let h = if mx == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    } * 60.0;
+    (h, s, l)
+}
+
 /// Per palette colour (same index) optional replacement, applied after dithering.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Remap {
     pub entries: Vec<Option<Entry>>,
+    pub ranges: Vec<RangeRule>,
 }
 
 impl Remap {
     pub fn is_identity(&self) -> bool {
-        self.entries.iter().all(|e| e.is_none())
+        self.ranges.is_empty() && self.entries.iter().all(|e| e.is_none())
     }
 
     pub fn set(&mut self, i: usize, e: Option<Entry>) {
@@ -37,19 +100,21 @@ impl Remap {
 
     /// The colour palette entry `i` (`base`) becomes.
     pub fn output(&self, i: usize, base: Rgb) -> Rgb {
-        match self.get(i) {
-            Some(e) => {
-                let mix = |a: u8, b: u8| {
-                    (a as f32 + (b as f32 - a as f32) * e.amount.clamp(0.0, 1.0)).round() as u8
-                };
-                Rgb(
-                    mix(base.0, e.color[0]),
-                    mix(base.1, e.color[1]),
-                    mix(base.2, e.color[2]),
-                )
-            }
-            None => base,
-        }
+        let (color, amount) = match self.get(i) {
+            Some(e) => (e.color, e.amount),
+            None => match self.ranges.iter().find(|r| r.matches(base)) {
+                Some(r) => (r.color, r.amount),
+                None => return base,
+            },
+        };
+        let mix = |a: u8, b: u8| {
+            (a as f32 + (b as f32 - a as f32) * amount.clamp(0.0, 1.0)).round() as u8
+        };
+        Rgb(
+            mix(base.0, color[0]),
+            mix(base.1, color[1]),
+            mix(base.2, color[2]),
+        )
     }
 
     /// Replace the palette colours in `img` (pixels that are exactly a palette colour).
@@ -91,6 +156,19 @@ impl Remap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_rule_matches_hue() {
+        let mut rule = RangeRule::new([0, 0, 0]);
+        rule.hue_from = 90.0;
+        rule.hue_to = 150.0;
+        assert!(rule.matches(Rgb(0, 255, 0)));
+        assert!(!rule.matches(Rgb(255, 0, 0)));
+        assert!(!rule.matches(Rgb(128, 128, 128)));
+        rule.hue_from = 330.0;
+        rule.hue_to = 30.0;
+        assert!(rule.matches(Rgb(255, 0, 0)));
+    }
 
     #[test]
     fn replaces_and_counts() {
