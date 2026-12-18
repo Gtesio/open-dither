@@ -13,6 +13,7 @@ mod history;
 mod i18n;
 mod library;
 mod logging;
+mod lut_io;
 mod media;
 mod palette_editor;
 mod palette_io;

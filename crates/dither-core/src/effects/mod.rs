@@ -154,6 +154,13 @@ pub enum Effect {
         blend: BlendMode,
         opacity: f32,
     },
+    /// A colour lookup table (`.cube`, `.3dl`, HALD) for colour grading, blended by `intensity`.
+    Lut {
+        lut: crate::Lut,
+        /// 0..1, blend from the original (0) to the graded colours (1).
+        intensity: f32,
+        interpolation: crate::Interpolation,
+    },
     /// Barrel / pincushion curvature (CRT, fisheye).
     LensCurve {
         /// -1..1, > 0 barrel.
@@ -321,6 +328,11 @@ impl Effect {
                 blend: BlendMode::Multiply,
                 opacity: 0.6,
             },
+            Effect::Lut {
+                lut: crate::Lut::identity(17),
+                intensity: 1.0,
+                interpolation: crate::Interpolation::default(),
+            },
             Effect::LensCurve {
                 strength: 0.3,
                 zoom: 1.05,
@@ -413,6 +425,7 @@ impl Effect {
             Effect::EpsilonGlow { .. } => "Epsilon glow",
             Effect::NeoGlow { .. } => "Neo glow",
             Effect::Tint { .. } => "Tint",
+            Effect::Lut { .. } => "LUT",
             Effect::LensCurve { .. } => "Lens curve",
             Effect::Vignette { .. } => "Vignette",
             Effect::Grain { .. } => "Grain",
@@ -434,6 +447,7 @@ impl Effect {
                 Group::Glow
             }
             Effect::Tint { .. }
+            | Effect::Lut { .. }
             | Effect::ChannelShift { .. }
             | Effect::ChromaticAberration { .. }
             | Effect::LensCurve { .. }
@@ -463,6 +477,7 @@ impl Effect {
             | Effect::Noise { .. }
             | Effect::Photocopy { .. }
             | Effect::Paint { .. }
+            | Effect::Lut { .. }
             | Effect::TemporalVariation { .. } => Stage::Before,
             _ => Stage::After,
         }
@@ -548,6 +563,11 @@ impl Effect {
                 blend,
                 opacity,
             } => lens::tint(img, color, blend, opacity),
+            Effect::Lut {
+                ref lut,
+                intensity,
+                interpolation,
+            } => lut.apply(img, intensity, interpolation),
             Effect::LensCurve {
                 strength,
                 zoom,

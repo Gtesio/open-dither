@@ -676,7 +676,11 @@ fn tonal_map(ui: &mut egui::Ui, st: &mut dither_core::Settings) {
                 Vec2::new(10.0, rect.height()),
             );
             let r = ui
-                .interact(hit, egui::Id::NULL.with(("tone-cut", k)), Sense::click_and_drag())
+                .interact(
+                    hit,
+                    egui::Id::NULL.with(("tone-cut", k)),
+                    Sense::click_and_drag(),
+                )
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
                 .on_hover_text(t(
                     "Trascina per allargare o restringere la fascia. Doppio clic: fasce uguali.",
