@@ -54,20 +54,8 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             );
 
             let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(body));
-            egui::ScrollArea::vertical()
-                .id_salt(app.left_tab as u8)
-                .auto_shrink(false)
-                .show(&mut bui, |ui| {
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin::same(PAD as i8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            match app.left_tab {
-                                LeftTab::Chain => chain(app, ui),
-                                LeftTab::Looks => looks(app, ui),
-                            }
-                        });
-                });
+            let tab = app.left_tab;
+            contents(app, &mut bui, tab);
 
             ui.painter()
                 .hline(full.x_range(), foot.top(), Stroke::new(1.0, theme::BORDER));
@@ -77,6 +65,24 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),
             );
             utilities(app, &mut fui);
+        });
+}
+
+/// The chain or the looks, scrolling; also shown in the phone layout's sheet.
+pub fn contents(app: &mut App, ui: &mut egui::Ui, tab: LeftTab) {
+    egui::ScrollArea::vertical()
+        .id_salt(tab as u8)
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(PAD as i8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    match tab {
+                        LeftTab::Chain => chain(app, ui),
+                        LeftTab::Looks => looks(app, ui),
+                    }
+                });
         });
 }
 

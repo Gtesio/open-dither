@@ -21,49 +21,7 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
         .frame(frame)
         .show(ui, |ui| {
             app.inspector_left_top = ui.max_rect().left_top();
-            egui::ScrollArea::vertical()
-                .auto_shrink(false)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    egui::Frame::new()
-                        .inner_margin(egui::Margin {
-                            left: 16,
-                            right: 16,
-                            top: 16,
-                            bottom: 12,
-                        })
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            let mut tool = app.tool();
-                            let changed = widgets::segmented(
-                                ui,
-                                &mut tool,
-                                &[
-                                    (Tool::Dither, "Dither"),
-                                    (Tool::Ascii, "ASCII"),
-                                    (Tool::Shapes, t("Forme", "Shapes")),
-                                    (Tool::Woodcut, t("Incisione", "Woodcut")),
-                                    (Tool::Light, t("Luce", "Light")),
-                                ],
-                            );
-                            if changed {
-                                app.set_tool(tool);
-                            }
-                            ui.add_space(4.0);
-                            let sub = tool_hint(app.tool());
-                            ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
-                        });
-                    widgets::separator(ui);
-                    match app.tool() {
-                        Tool::Ascii => ui_ascii::ascii_section(ui, &mut app.settings.ascii),
-                        Tool::Shapes => ui_shapes::shapes_section(ui, &mut app.settings.shapes),
-                        Tool::Dither | Tool::Woodcut => algorithm(app, ui),
-                        Tool::Light => light(app, ui),
-                    }
-                    palette(app, ui);
-                    adjustments(app, ui);
-                    effects(app, ui);
-                });
+            contents(app, ui);
         });
     // Remember the width the user dragged the panel to.
     let w = shown.response.rect.width().round();
@@ -71,6 +29,53 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
         app.prefs.inspector_width = Some(w);
         app.prefs.save();
     }
+}
+
+/// Tool tabs and every section, scrolling; also shown in the phone layout's sheet.
+pub fn contents(app: &mut App, ui: &mut egui::Ui) {
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    left: 16,
+                    right: 16,
+                    top: 16,
+                    bottom: 12,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let mut tool = app.tool();
+                    let changed = widgets::segmented(
+                        ui,
+                        &mut tool,
+                        &[
+                            (Tool::Dither, "Dither"),
+                            (Tool::Ascii, "ASCII"),
+                            (Tool::Shapes, t("Forme", "Shapes")),
+                            (Tool::Woodcut, t("Incisione", "Woodcut")),
+                            (Tool::Light, t("Luce", "Light")),
+                        ],
+                    );
+                    if changed {
+                        app.set_tool(tool);
+                    }
+                    ui.add_space(4.0);
+                    let sub = tool_hint(app.tool());
+                    ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
+                });
+            widgets::separator(ui);
+            match app.tool() {
+                Tool::Ascii => ui_ascii::ascii_section(ui, &mut app.settings.ascii),
+                Tool::Shapes => ui_shapes::shapes_section(ui, &mut app.settings.shapes),
+                Tool::Dither | Tool::Woodcut => algorithm(app, ui),
+                Tool::Light => light(app, ui),
+            }
+            palette(app, ui);
+            adjustments(app, ui);
+            effects(app, ui);
+        });
 }
 
 fn algorithm(app: &mut App, ui: &mut egui::Ui) {

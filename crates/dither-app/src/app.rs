@@ -147,6 +147,14 @@ pub struct App {
     pub light_focus: bool,
     /// Left panel: processing chain or look library.
     pub left_tab: crate::ui_chain::LeftTab,
+    /// Layout for the current window width (see `ui_layout`).
+    pub form: crate::ui_layout::Form,
+    /// Phone layout: the bottom sheet's tab and whether it is unfolded.
+    pub sheet_tab: crate::ui_layout::SheetTab,
+    pub sheet_open: bool,
+    pub sheet_height: Option<f32>,
+    /// Tablet portrait layout: the chain drawer is open.
+    pub show_chain: bool,
     /// Effect being dragged in the chain panel.
     pub chain_drag: Option<usize>,
     pub looks: crate::looks::Looks,
@@ -293,6 +301,11 @@ impl App {
             selected_light: None,
             light_focus: false,
             left_tab: crate::ui_chain::LeftTab::default(),
+            form: Default::default(),
+            sheet_tab: Default::default(),
+            sheet_open: true,
+            sheet_height: None,
+            show_chain: false,
             chain_drag: None,
             looks: crate::looks::Looks::load(),
             selected_swatch: 0,

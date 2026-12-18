@@ -30,6 +30,7 @@ mod ui_chain;
 mod ui_dialogs;
 mod ui_effects;
 mod ui_inspector;
+mod ui_layout;
 mod ui_light;
 mod ui_remap;
 mod ui_shapes;
@@ -98,11 +99,9 @@ impl eframe::App for App {
 
         let before = self.settings.clone();
         let tl_before = self.video.as_ref().map(|v| v.timeline.clone());
+        self.form = ui_layout::Form::of(&ctx);
         ui_shell::top_bar(self, ui);
-        ui_chain::panel(self, ui);
-        ui_shell::footer(self, ui);
-        ui_timeline::timeline(self, ui);
-        ui_inspector::inspector(self, ui);
+        ui_layout::panels(self, ui);
         ui_canvas::canvas(self, ui);
         ui_algo::window(self, &ctx);
         if std::mem::take(&mut self.remap_dirty) {

@@ -289,28 +289,58 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui, title: &str, items: &[Item]) {
     );
     let mut picked = None;
     egui::Popup::menu(&r).width(300.0).show(|ui| {
-        let mut first = true;
-        for it in items.iter().filter(|it| it.group == title) {
-            if !first && starts_block(it.cmd) {
-                ui.separator();
-            }
-            first = false;
-            let b = egui::Button::new(it.label.as_str())
-                .shortcut_text(it.shortcut)
-                .selected(match it.cmd {
-                    Cmd::Compare(c) => app.compare == c,
-                    Cmd::Quality(q) => app.quality == q,
-                    _ => false,
-                })
-                .min_size(Vec2::new(ui.available_width(), 26.0));
-            if ui.add_enabled(enabled(app, it.cmd), b).clicked() {
-                picked = Some(it.cmd);
-            }
+        picked = menu_items(app, ui, title, items);
+    });
+    if let Some(c) = picked {
+        run(app, c);
+    }
+}
+
+/// One menu button holding the File, Edit and View menus (phone layout).
+pub fn compact_menu(app: &mut App, ui: &mut egui::Ui, items: &[Item]) {
+    let r = ui.add(
+        egui::Button::new(RichText::new("☰").size(17.0).color(theme::TEXT_2))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE)
+            .min_size(Vec2::splat(36.0)),
+    );
+    let mut picked = None;
+    egui::Popup::menu(&r).width(240.0).show(|ui| {
+        for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
+            ui.menu_button(title, |ui| {
+                ui.set_min_width(260.0);
+                if let Some(c) = menu_items(app, ui, title, items) {
+                    picked = Some(c);
+                }
+            });
         }
     });
     if let Some(c) = picked {
         run(app, c);
     }
+}
+
+fn menu_items(app: &App, ui: &mut egui::Ui, title: &str, items: &[Item]) -> Option<Cmd> {
+    let mut picked = None;
+    let mut first = true;
+    for it in items.iter().filter(|it| it.group == title) {
+        if !first && starts_block(it.cmd) {
+            ui.separator();
+        }
+        first = false;
+        let b = egui::Button::new(it.label.as_str())
+            .shortcut_text(it.shortcut)
+            .selected(match it.cmd {
+                Cmd::Compare(c) => app.compare == c,
+                Cmd::Quality(q) => app.quality == q,
+                _ => false,
+            })
+            .min_size(Vec2::new(ui.available_width(), 26.0));
+        if ui.add_enabled(enabled(app, it.cmd), b).clicked() {
+            picked = Some(it.cmd);
+        }
+    }
+    picked
 }
 
 /// Commands that begin a new block in their menu (a rule is drawn above them).
@@ -405,7 +435,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
         run_cmd = hits.get(app.palette.selected).map(|h| items[h.1].cmd);
     }
     let screen = ctx.content_rect();
-    let w = 560.0;
+    let w = 560.0f32.min(screen.width() - 16.0);
     let area = egui::Area::new(egui::Id::unique("command-palette"))
         .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(screen.center().x - w / 2.0, screen.top() + 72.0))

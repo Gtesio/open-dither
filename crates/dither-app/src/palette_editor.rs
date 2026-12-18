@@ -456,18 +456,22 @@ fn gradient(ui: &mut egui::Ui, ed: &mut PaletteEditor, status: &mut String) {
     }
 }
 
+/// Size of the editor window on large screens.
+const FULL: Vec2 = Vec2::new(1120.0, 700.0);
+
 pub fn window(app: &mut App, ctx: &egui::Context) {
     if app.palette_editor.is_none() {
         return;
     }
     poll_files(app);
     let mut close: Option<bool> = None; // Some(keep)
+    let size = crate::ui_layout::dialog_size(ctx, FULL);
     egui::Window::new("palette-editor")
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .fixed_size(Vec2::new(1120.0, 700.0))
+        .fixed_size(size)
         .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0))
         .show(ctx, |ui| {
             // Header.
@@ -484,7 +488,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         let ed = app.palette_editor.as_mut().unwrap();
                         ui.add(
                             egui::TextEdit::singleline(&mut ed.working.name)
-                                .desired_width(220.0)
+                                .desired_width((ui.available_width() - 200.0).clamp(90.0, 220.0))
                                 .hint_text(t("Nome della palette", "Palette name")),
                         );
                         ui.label(
@@ -514,56 +518,61 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     });
                 });
             widgets::separator(ui);
-            let body_h = 700.0 - 52.0 - 60.0;
-            ui.horizontal_top(|ui| {
-                let top = ui.cursor().top();
-                let gap = ui.spacing().item_spacing.x;
-                ui.spacing_mut().item_spacing.x = 0.0;
-                // Library.
-                egui::Frame::new().inner_margin(12).show(ui, |ui| {
-                    ui.set_width(232.0 - 24.0);
-                    ui.set_height(body_h - 24.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        library_list(app, ui)
-                    });
-                });
-                vline(ui, top, body_h);
-                // Main column.
-                egui::Frame::new()
-                    .inner_margin(egui::Margin::symmetric(24, 16))
-                    .show(ui, |ui| {
-                        ui.set_width(1120.0 - 232.0 - 300.0 - 48.0 - 2.0);
-                        ui.set_height(body_h - 32.0);
+            if size.x >= FULL.x {
+                let body_h = 700.0 - 52.0 - 60.0;
+                ui.horizontal_top(|ui| {
+                    let top = ui.cursor().top();
+                    let gap = ui.spacing().item_spacing.x;
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    // Library.
+                    egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                        ui.set_width(232.0 - 24.0);
+                        ui.set_height(body_h - 24.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
-                            main_column(app, ui)
+                            library_list(app, ui)
                         });
                     });
-                vline(ui, top, body_h);
-                // Colour picker.
-                egui::Frame::new().inner_margin(16).show(ui, |ui| {
-                    ui.set_width(300.0 - 32.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        let ed = app.palette_editor.as_mut().unwrap();
-                        widgets::segmented(ui, &mut ed.oklch, &[(true, "OKLCH"), (false, "RGB")]);
-                        ui.add_space(8.0);
-                        ui.vertical_centered(|ui| wheel(ui, ed));
-                        ui.add_space(8.0);
-                        channels(ui, ed);
-                        ui.add_space(8.0);
-                        if ed.working.colors.len() > 1
-                            && widgets::secondary(ui, t("Rimuovi colore", "Remove colour"))
-                                .clicked()
-                        {
-                            ed.working.colors.remove(ed.selected);
-                            ed.working.shares = None;
-                            ed.select(ed.selected.saturating_sub(1));
-                        }
+                    vline(ui, top, body_h);
+                    // Main column.
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin::symmetric(24, 16))
+                        .show(ui, |ui| {
+                            ui.set_width(1120.0 - 232.0 - 300.0 - 48.0 - 2.0);
+                            ui.set_height(body_h - 32.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                main_column(app, ui)
+                            });
+                        });
+                    vline(ui, top, body_h);
+                    // Colour picker.
+                    egui::Frame::new().inner_margin(16).show(ui, |ui| {
+                        ui.set_width(300.0 - 32.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            picker(app, ui);
+                        });
                     });
                 });
-            });
+            } else {
+                // Small screens: one column, scrolling.
+                egui::ScrollArea::vertical()
+                    .max_height(size.y - 52.0 - 64.0)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        egui::Frame::new().inner_margin(14).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            main_column(app, ui);
+                            widgets::separator(ui);
+                            ui.add_space(8.0);
+                            picker(app, ui);
+                            widgets::separator(ui);
+                            ui.add_space(8.0);
+                            library_list(app, ui);
+                        });
+                    });
+            }
             widgets::separator(ui);
             // Footer.
             egui::Frame::new()
@@ -586,28 +595,14 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 crate::palette_save_dialog(&ed.working.name, EXPORT);
                             }
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if widgets::primary(
-                                ui,
-                                app.accent,
-                                t("Salva in libreria", "Save to library"),
-                            )
-                            .clicked()
-                            {
-                                save(app);
-                                close = Some(true);
-                            }
-                            if ui
-                                .add(
-                                    egui::Button::new(t("Annulla", "Cancel"))
-                                        .fill(Color32::TRANSPARENT),
-                                )
-                                .clicked()
-                            {
-                                close = Some(false);
-                            }
-                        });
+                        if size.x >= FULL.x {
+                            footer_actions(app, ui, &mut close);
+                        }
                     });
+                    // Small screens: the actions get their own row.
+                    if size.x < FULL.x {
+                        ui.horizontal(|ui| footer_actions(app, ui, &mut close));
+                    }
                 });
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -626,6 +621,39 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// Cancel and Save, right-aligned.
+fn footer_actions(app: &mut App, ui: &mut egui::Ui, close: &mut Option<bool>) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if widgets::primary(ui, app.accent, t("Salva in libreria", "Save to library")).clicked() {
+            save(app);
+            *close = Some(true);
+        }
+        if ui
+            .add(egui::Button::new(t("Annulla", "Cancel")).fill(Color32::TRANSPARENT))
+            .clicked()
+        {
+            *close = Some(false);
+        }
+    });
+}
+
+fn picker(app: &mut App, ui: &mut egui::Ui) {
+    let ed = app.palette_editor.as_mut().unwrap();
+    widgets::segmented(ui, &mut ed.oklch, &[(true, "OKLCH"), (false, "RGB")]);
+    ui.add_space(8.0);
+    ui.vertical_centered(|ui| wheel(ui, ed));
+    ui.add_space(8.0);
+    channels(ui, ed);
+    ui.add_space(8.0);
+    if ed.working.colors.len() > 1
+        && widgets::secondary(ui, t("Rimuovi colore", "Remove colour")).clicked()
+    {
+        ed.working.colors.remove(ed.selected);
+        ed.working.shares = None;
+        ed.select(ed.selected.saturating_sub(1));
+    }
+}
+
 fn vline(ui: &mut egui::Ui, top: f32, height: f32) {
     let x = ui.cursor().left();
     ui.painter()
@@ -638,7 +666,7 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 8.0;
     swatches(ui, ed);
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if widgets::secondary(ui, t("Ordina per luminosità", "Sort by lightness")).clicked() {
             let c = ed.sel();
             palette_edit::sort_by_lightness(&mut ed.working);

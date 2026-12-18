@@ -687,6 +687,11 @@ pub fn focus_section(ctx: &egui::Context, id: &str) {
     ctx.data_mut(|d| d.insert_temp(focus_key(), id.to_string()));
 }
 
+/// A section is waiting to be opened by `focus_section`.
+pub fn focus_pending(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<String>(focus_key()).is_some())
+}
+
 pub fn separator(ui: &mut Ui) {
     let r = ui.available_rect_before_wrap();
     let y = ui.cursor().top();

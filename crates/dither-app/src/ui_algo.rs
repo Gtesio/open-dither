@@ -395,10 +395,19 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let mut close_now = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
-    let pos = app.algo.pos.unwrap_or_else(|| {
-        egui::pos2(app.algo.anchor.x - BROWSER_W - 12.0, app.algo.anchor.y)
-            .max(egui::pos2(76.0, 60.0))
-    });
+    // On small screens: as wide as the window, fewer cards per row.
+    let screen = ctx.content_rect();
+    let browser_w = BROWSER_W.min(screen.width() - 16.0);
+    let cols = (((browser_w - 28.0 + 8.0) / (CARD_W + 8.0)) as usize).clamp(1, 3);
+    let list_h = 430.0f32.min(screen.height() - 260.0).max(160.0);
+    let pos = if browser_w < BROWSER_W {
+        egui::pos2(8.0, 60.0)
+    } else {
+        app.algo.pos.unwrap_or_else(|| {
+            egui::pos2(app.algo.anchor.x - BROWSER_W - 12.0, app.algo.anchor.y)
+                .max(egui::pos2(76.0, 60.0))
+        })
+    };
     let area = egui::Area::new(egui::Id::NULL.with("algo-browser"))
         .order(egui::Order::Foreground)
         .movable(true)
@@ -417,7 +426,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 })
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
-                    ui.set_width(BROWSER_W - 28.0);
+                    ui.set_width(browser_w - 28.0);
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
                     ui.horizontal(|ui| {
                         ui.label(
@@ -539,7 +548,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                     }
 
                     egui::ScrollArea::vertical()
-                        .max_height(430.0)
+                        .max_height(list_h)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             if visible.is_empty() {
@@ -582,7 +591,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 if let Some(f) = fam {
                                     widgets::overline(ui, f.label());
                                 }
-                                for row in idxs.chunks(3) {
+                                for row in idxs.chunks(cols) {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 8.0;
                                         for &i in row {

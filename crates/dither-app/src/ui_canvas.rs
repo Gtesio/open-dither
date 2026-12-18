@@ -19,9 +19,11 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             return;
         };
         let full = Vec2::new(src.full.width() as f32, src.full.height() as f32);
-        let margin = 48.0;
+        let narrow = app.form == crate::ui_layout::Form::Narrow;
+        let margin = if narrow { 12.0 } else { 48.0 };
+        let bars = if narrow { 110.0 } else { 40.0 };
         app.fit_zoom = ((area.width() - margin * 2.0) / full.x)
-            .min((area.height() - margin * 2.0 - 40.0) / full.y)
+            .min((area.height() - margin * 2.0 - bars) / full.y)
             .clamp(0.02, 32.0);
 
         // Ctrl + scroll zooms.
@@ -42,10 +44,13 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
         // Image (scrollable when larger than the view).
         let mut img_rect = Rect::NOTHING;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            // Middle button drag pans the image.
+            // Middle button drag, or two fingers, pan the image.
             if ui.input(|i| i.pointer.middle_down()) && ui.rect_contains_pointer(area) {
                 ui.scroll_with_delta(ui.input(|i| i.pointer.delta()));
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            if let Some(touch) = ui.input(|i| i.multi_touch()) {
+                ui.scroll_with_delta(touch.translation_delta);
             }
             let avail = ui.available_size();
             let pad = Vec2::new(
@@ -233,6 +238,10 @@ fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context
 }
 
 fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    // Floating bars would sit on top of the dialogs.
+    if app.show_dialog || app.show_settings || app.palette_editor.is_some() {
+        return;
+    }
     // Compare mode, top-left.
     egui::Area::new(ui.scope_id().with("cmp"))
         .fixed_pos(area.left_top() + Vec2::new(14.0, 14.0))
@@ -249,8 +258,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
             );
         });
 
-    // Render status, top-right.
-    let status_w = 240.0;
+    // Render status, top-right (just the dot and time on phones).
+    let narrow = app.form == crate::ui_layout::Form::Narrow;
+    let status_w = if narrow { 90.0 } else { 240.0 };
     egui::Area::new(ui.scope_id().with("status"))
         .fixed_pos(Pos2::new(area.right() - status_w - 14.0, area.top() + 14.0))
         .order(egui::Order::Foreground)
@@ -261,19 +271,23 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         if app.busy() {
                             ui.add(egui::Spinner::new().size(10.0).color(app.accent.base));
-                            ui.label(
-                                RichText::new(t("Elaborazione…", "Processing…"))
-                                    .size(12.0)
-                                    .color(theme::TEXT_2),
-                            );
+                            if !narrow {
+                                ui.label(
+                                    RichText::new(t("Elaborazione…", "Processing…"))
+                                        .size(12.0)
+                                        .color(theme::TEXT_2),
+                                );
+                            }
                         } else {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                             ui.painter().circle_filled(r.center(), 4.0, theme::OK);
-                            ui.label(
-                                RichText::new(t("Anteprima aggiornata ·", "Preview updated ·"))
-                                    .size(12.0)
-                                    .color(theme::TEXT_2),
-                            );
+                            if !narrow {
+                                ui.label(
+                                    RichText::new(t("Anteprima aggiornata ·", "Preview updated ·"))
+                                        .size(12.0)
+                                        .color(theme::TEXT_2),
+                                );
+                            }
                             ui.label(
                                 RichText::new(format!("{} ms", app.last_millis))
                                     .monospace()
@@ -286,7 +300,8 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
         });
 
     // Zoom and preview quality, bottom-centre.
-    let bar_w = 470.0;
+    // Phones keep only the zoom (quality is in the View menu).
+    let bar_w = if narrow { 210.0 } else { 470.0 };
     egui::Area::new(ui.scope_id().with("zoom"))
         .fixed_pos(Pos2::new(
             area.center().x - bar_w / 2.0,
@@ -335,6 +350,9 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                         .clicked()
                     {
                         app.zoom = Some(1.0);
+                    }
+                    if narrow {
+                        return;
                     }
                     ui.separator();
                     ui.label(

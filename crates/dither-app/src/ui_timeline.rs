@@ -32,11 +32,14 @@ pub fn timeline(app: &mut App, ui: &mut egui::Ui) {
         .exact_size(250.0)
         .resizable(false)
         .frame(frame)
-        .show(ui, |ui| {
-            transport(app, ui);
-            widgets::separator(ui);
-            tracks(app, ui);
-        });
+        .show(ui, |ui| contents(app, ui));
+}
+
+/// Transport and tracks; also shown in the phone layout's sheet.
+pub fn contents(app: &mut App, ui: &mut egui::Ui) {
+    transport(app, ui);
+    widgets::separator(ui);
+    tracks(app, ui);
 }
 
 fn transport(app: &mut App, ui: &mut egui::Ui) {
