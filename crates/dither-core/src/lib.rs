@@ -68,6 +68,12 @@ pub struct Settings {
     pub algorithm: Algorithm,
     pub palette: Palette,
     pub metric: ColorMetric,
+    /// Palette order sets the tones: colour 1 takes the darkest band of the image, the
+    /// last colour the lightest, in equal bands. Off: each pixel takes its nearest colour.
+    pub ordered_tones: bool,
+    /// Band edges for ordered tones, as grey levels 0..=1: one fewer than colours, rising.
+    /// Empty (or the wrong length) means equal bands.
+    pub tone_cuts: Vec<f32>,
     /// Replacements for palette colours in the finished image.
     pub remap: Remap,
     /// Pixel size of the dither: the image is processed at `1/scale` resolution and
@@ -89,6 +95,8 @@ impl Default for Settings {
             algorithm: Algorithm::default(),
             palette: Palette::black_white(),
             metric: ColorMetric::default(),
+            ordered_tones: false,
+            tone_cuts: Vec::new(),
             remap: Remap::default(),
             scale: 1,
             effects: Vec::new(),
@@ -169,18 +177,85 @@ pub fn process_cells(input: &Image, settings: &Settings) -> Image {
 }
 
 /// The dither / ASCII / shapes stage on an already prepared image.
-fn render(work: Image, settings: &Settings) -> Image {
+fn render(mut work: Image, settings: &Settings) -> Image {
+    // Ordered tones: dither against a grey ramp (one level per colour), then swap each
+    // grey for the palette colour at the same position.
+    let ramp = (settings.ordered_tones && settings.palette.colors.len() > 1)
+        .then(|| Palette::greyscale(settings.palette.colors.len()));
+    if ramp.is_some() {
+        apply_tone_cuts(
+            &mut work,
+            &settings.tone_cuts,
+            settings.palette.colors.len(),
+        );
+    }
+    let (palette, metric) = match &ramp {
+        Some(r) => (r, ColorMetric::Rgb),
+        None => (&settings.palette, settings.metric),
+    };
     let mut out = match settings.mode {
-        Mode::Dither => settings
-            .algorithm
-            .apply(&work, &settings.palette, settings.metric),
-        Mode::Ascii => ascii::convert(&work, &settings.ascii, &settings.palette, settings.metric)
+        Mode::Dither => settings.algorithm.apply(&work, palette, metric),
+        Mode::Ascii => ascii::convert(&work, &settings.ascii, palette, metric)
             .render(work.width(), work.height()),
-        Mode::Shapes => shapes::render(&work, &settings.shapes, &settings.palette, settings.metric),
+        Mode::Shapes => shapes::render(&work, &settings.shapes, palette, metric),
         Mode::Clean => return work,
     };
+    if let Some(r) = &ramp {
+        let swap: std::collections::HashMap<u8, Rgb> = r
+            .colors
+            .iter()
+            .zip(&settings.palette.colors)
+            .map(|(g, c)| (g.0, *c))
+            .collect();
+        for p in out.pixels_mut() {
+            if let Some(c) = swap.get(&p[0]).filter(|_| p[0] == p[1] && p[1] == p[2]) {
+                p[..3].copy_from_slice(&[c.0, c.1, c.2]);
+            }
+        }
+    }
     settings.remap.apply(&settings.palette, &mut out);
     out
+}
+
+/// Default band edges for `n` colours: equal bands.
+pub fn equal_tone_cuts(n: usize) -> Vec<f32> {
+    (0..n.saturating_sub(1))
+        .map(|k| (k as f32 + 0.5) / (n - 1) as f32)
+        .collect()
+}
+
+/// Stretch the tones so that the band edges `cuts` land on the equal-band edges.
+fn apply_tone_cuts(img: &mut Image, cuts: &[f32], n: usize) {
+    let equal = equal_tone_cuts(n);
+    if cuts.len() != equal.len() || cuts == equal.as_slice() {
+        return;
+    }
+    let mut from = vec![0.0f32];
+    let mut to = vec![0.0f32];
+    for (c, e) in cuts.iter().zip(&equal) {
+        from.push(*c);
+        to.push(*e);
+    }
+    from.push(1.0);
+    to.push(1.0);
+    let lut: Vec<u8> = (0..256)
+        .map(|v| {
+            let x = v as f32 / 255.0;
+            let k = from
+                .iter()
+                .rposition(|f| *f <= x)
+                .unwrap_or(0)
+                .min(from.len() - 2);
+            let span = (from[k + 1] - from[k]).max(1e-6);
+            let y = to[k] + (to[k + 1] - to[k]) * ((x - from[k]) / span).clamp(0.0, 1.0);
+            (y * 255.0).round() as u8
+        })
+        .collect();
+    for p in img.pixels_mut() {
+        for c in &mut p[..3] {
+            *c = lut[*c as usize];
+        }
+    }
 }
 
 /// The ASCII art for `input` (adjustments and "before" effects applied), for text export.
@@ -189,4 +264,33 @@ pub fn ascii_art(input: &Image, settings: &Settings) -> ascii::AsciiArt {
     s.mode = Mode::Ascii;
     let work = prepare(input, &s);
     ascii::convert(&work, &s.ascii, &s.palette, s.metric)
+}
+
+#[cfg(test)]
+mod ordered_tones_tests {
+    use super::*;
+
+    #[test]
+    fn palette_order_decides_the_tone_bands() {
+        let mut img = Image::new(3, 1, [0, 0, 0, 255]);
+        for (x, v) in [10u8, 128, 245].into_iter().enumerate() {
+            img.set(x as u32, 0, [v, v, v, 255]);
+        }
+        let (r, g, b) = (Rgb(255, 0, 0), Rgb(0, 255, 0), Rgb(0, 0, 255));
+        let mut s = Settings {
+            ordered_tones: true,
+            ..Default::default()
+        };
+        s.palette = Palette::new("t", vec![r, g, b]);
+        let out = process(&img, &s);
+        let px = |x| Rgb(out.get(x, 0)[0], out.get(x, 0)[1], out.get(x, 0)[2]);
+        assert_eq!([px(0), px(1), px(2)], [r, g, b]);
+        s.tone_cuts = vec![0.01, 0.99];
+        let out = process(&img, &s);
+        assert_eq!(Rgb(out.get(0, 0)[0], out.get(0, 0)[1], out.get(0, 0)[2]), g);
+        s.tone_cuts.clear();
+        s.palette = Palette::new("t", vec![b, g, r]);
+        let out = process(&img, &s);
+        assert_eq!(Rgb(out.get(0, 0)[0], out.get(0, 0)[1], out.get(0, 0)[2]), b);
+    }
 }

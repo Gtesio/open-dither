@@ -221,13 +221,18 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 app.selected_swatch = 0;
             }
 
-            // Big swatches.
+            // Big swatches: drag one onto another to move it there.
             let cols = 5usize;
             let w = (ui.available_width() - 4.0 * (cols as f32 - 1.0)) / cols as f32;
             app.selected_swatch = app.selected_swatch.min(n.saturating_sub(1));
+            let mut moved: Option<(usize, usize)> = None;
             egui::Grid::new("sw").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, c) in pal.colors.iter().enumerate() {
-                    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::click());
+                    let (rect, r) =
+                        ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::click_and_drag());
+                    if r.drag_started() {
+                        egui::DragAndDrop::set_payload(ui.ctx(), i);
+                    }
                     let p = ui.painter();
                     p.rect_filled(rect, 6.0, Color32::from_rgb(c.0, c.1, c.2));
                     if i == app.selected_swatch {
@@ -238,7 +243,25 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                             egui::StrokeKind::Inside,
                         );
                     }
-                    if r.on_hover_text(c.to_hex()).clicked() {
+                    if let Some(from) = r.dnd_hover_payload::<usize>() {
+                        if *from != i {
+                            let x = if *from < i { rect.right() } else { rect.left() };
+                            p.line_segment(
+                                [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+                                Stroke::new(3.0, theme::TEXT),
+                            );
+                        }
+                    }
+                    if let Some(from) = r.dnd_release_payload::<usize>() {
+                        moved = Some((*from, i));
+                    }
+                    if r.on_hover_text(format!(
+                        "{}\n{}",
+                        c.to_hex(),
+                        t("Trascina per cambiare l'ordine", "Drag to reorder")
+                    ))
+                    .clicked()
+                    {
                         app.selected_swatch = i;
                     }
                     if (i + 1) % cols == 0 {
@@ -246,8 +269,21 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             });
+            if let Some((from, to)) = moved.filter(|(a, b)| a != b) {
+                app.move_swatch(from, to);
+            }
+            if uses_palette && n > 1 {
+                ui.checkbox(
+                    &mut app.settings.ordered_tones,
+                    t("L'ordine decide i toni", "Order sets the tones"),
+                )
+                .on_hover_text(t(
+                    "Il primo colore prende i toni più scuri, l'ultimo i più chiari, a fasce uguali. Trascina i campioni per cambiare quale fascia prende quale colore. Spento: ogni pixel prende il colore più vicino.",
+                    "The first colour takes the darkest tones, the last the lightest, in equal bands. Drag swatches to change which band gets which colour. Off: each pixel takes its nearest colour.",
+                ));
+            }
             if uses_palette && n > 0 {
-                tonal_map(ui, &pal, app.settings.metric);
+                tonal_map(ui, &mut app.settings);
             }
             if uses_palette && n > 0 {
                 crate::ui_remap::section(app, ui);
@@ -593,17 +629,30 @@ fn tool_title(tool: Tool) -> (&'static str, &'static str) {
 }
 
 /// Grey ramp (top) next to the palette colour each grey is replaced with (bottom).
-fn tonal_map(ui: &mut egui::Ui, pal: &Palette, metric: ColorMetric) {
+fn tonal_map(ui: &mut egui::Ui, st: &mut dither_core::Settings) {
     widgets::overline(ui, t("Cosa sostituisce", "What it replaces"));
-    let m = dither_core::color::Matcher::new(&pal.colors, metric);
+    let pal = st.palette.clone();
+    let n = pal.colors.len();
+    let ordered = st.ordered_tones && n > 1;
+    let m = dither_core::color::Matcher::new(&pal.colors, st.metric);
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+    // Band edges (grey 0..=1) when ordered; handles below move them.
+    let mut cuts = st.tone_cuts.clone();
+    if ordered && cuts.len() != n - 1 {
+        cuts = dither_core::equal_tone_cuts(n);
+    }
     let steps = 64usize;
     let w = rect.width() / steps as f32;
     let p = ui.painter();
     for i in 0..steps {
-        let v = (i as f32 / (steps - 1) as f32 * 255.0).round();
-        let c = pal.colors[m.nearest(v, v, v)];
+        let x01 = i as f32 / (steps - 1) as f32;
+        let v = (x01 * 255.0).round();
+        let c = if ordered {
+            pal.colors[cuts.iter().filter(|c| **c <= x01).count()]
+        } else {
+            pal.colors[m.nearest(v, v, v)]
+        };
         let x = rect.left() + i as f32 * w;
         let g = v as u8;
         p.rect_filled(
@@ -617,8 +666,59 @@ fn tonal_map(ui: &mut egui::Ui, pal: &Palette, metric: ColorMetric) {
             Color32::from_rgb(c.0, c.1, c.2),
         );
     }
-    resp.on_hover_text(t(
-        "Sopra: toni di grigio dell'originale. Sotto: il colore della palette che li sostituisce (il più vicino). Con il dithering i toni intermedi alternano i colori vicini.",
-        "Top: grey tones of the original. Bottom: the palette colour that replaces them (nearest). Dithering mixes neighbouring colours in between.",
-    ));
+    let mut changed = false;
+    if ordered {
+        const GAP: f32 = 0.02;
+        for k in 0..cuts.len() {
+            let x = rect.left() + cuts[k] * rect.width();
+            let hit = egui::Rect::from_center_size(
+                egui::pos2(x, rect.center().y),
+                Vec2::new(10.0, rect.height()),
+            );
+            let r = ui
+                .interact(hit, egui::Id::NULL.with(("tone-cut", k)), Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                .on_hover_text(t(
+                    "Trascina per allargare o restringere la fascia. Doppio clic: fasce uguali.",
+                    "Drag to widen or narrow the band. Double-click: equal bands.",
+                ));
+            if r.dragged() {
+                let lo = if k > 0 { cuts[k - 1] + GAP } else { 0.0 };
+                let hi = cuts.get(k + 1).map_or(1.0, |c| c - GAP);
+                cuts[k] = ((cuts[k] + r.drag_delta().x / rect.width()).clamp(lo, hi)).min(hi);
+                changed = true;
+            }
+            if r.double_clicked() {
+                cuts = dither_core::equal_tone_cuts(n);
+                changed = true;
+            }
+            let hot = r.hovered() || r.dragged();
+            ui.painter().rect_filled(
+                egui::Rect::from_center_size(
+                    egui::pos2(x, rect.top() + 22.0),
+                    Vec2::new(if hot { 5.0 } else { 3.0 }, 22.0),
+                ),
+                2.0,
+                theme::TEXT,
+            );
+        }
+    }
+    if changed {
+        st.tone_cuts = if cuts == dither_core::equal_tone_cuts(n) {
+            Vec::new()
+        } else {
+            cuts
+        };
+    }
+    resp.on_hover_text(if ordered {
+        t(
+            "Sopra: toni di grigio dell'originale. Sotto: il colore che li sostituisce, nell'ordine della palette. Le manopole spostano il confine tra due colori.",
+            "Top: grey tones of the original. Bottom: the colour that replaces them, in palette order. The handles move the edge between two colours.",
+        )
+    } else {
+        t(
+            "Sopra: toni di grigio dell'originale. Sotto: il colore della palette che li sostituisce (il più vicino). Attiva «L'ordine decide i toni» per regolare le fasce.",
+            "Top: grey tones of the original. Bottom: the palette colour that replaces them (nearest). Turn on “Order sets the tones” to adjust the bands.",
+        )
+    });
 }
