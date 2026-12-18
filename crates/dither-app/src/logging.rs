@@ -15,13 +15,38 @@ use std::sync::{Mutex, OnceLock};
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 const KEEP_OLD: usize = 3;
 
-/// The app's standard folders (data, config).
-pub fn dirs() -> Option<directories::ProjectDirs> {
-    directories::ProjectDirs::from("", "", "dither-forge")
+/// Base folder set by the platform at start (Android: the app's private storage).
+static BASE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_base_dir(dir: PathBuf) {
+    let _ = BASE_DIR.set(dir);
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    dirs().map(|d| d.data_dir().to_path_buf())
+    match BASE_DIR.get() {
+        Some(b) => Some(b.join("data")),
+        None => system_dir(false),
+    }
+}
+
+pub fn config_dir() -> Option<PathBuf> {
+    match BASE_DIR.get() {
+        Some(b) => Some(b.join("config")),
+        None => system_dir(true),
+    }
+}
+
+/// The platform's standard data or config folder.
+#[cfg(not(target_os = "android"))]
+fn system_dir(config: bool) -> Option<PathBuf> {
+    let d = directories::ProjectDirs::from("", "", "dither-forge")?;
+    Some(if config { d.config_dir() } else { d.data_dir() }.to_path_buf())
+}
+
+#[cfg(target_os = "android")]
+fn system_dir(_config: bool) -> Option<PathBuf> {
+    None
 }
 
 pub fn log_dir() -> Option<PathBuf> {

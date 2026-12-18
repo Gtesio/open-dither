@@ -17,7 +17,12 @@ use std::sync::{Arc, Mutex};
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
 pub fn tool(name: &str) -> PathBuf {
-    let file = format!("{name}{EXE}");
+    // Android can only run programs from the APK's library folder, named lib*.so.
+    let file = if cfg!(target_os = "android") {
+        format!("lib{name}.so")
+    } else {
+        format!("{name}{EXE}")
+    };
     if let Some(p) = std::env::var_os("DITHER_FORGE_FFMPEG").map(PathBuf::from) {
         if p.is_dir() {
             return p.join(&file);

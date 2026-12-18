@@ -3,6 +3,8 @@
 //! `dither_core::process`, and shows the result. Look and layout follow the «Forgia»
 //! design (see `theme.rs`).
 
+#[cfg(target_os = "android")]
+pub mod android;
 mod app;
 mod batch;
 mod catalog;
@@ -87,6 +89,8 @@ impl eframe::App for App {
                 }
             }
         }
+        #[cfg(target_os = "android")]
+        android::tick(&ctx);
         commands::shortcuts(self, &ctx);
         self.open_dropped(&ctx);
         self.video_tick(&ctx);

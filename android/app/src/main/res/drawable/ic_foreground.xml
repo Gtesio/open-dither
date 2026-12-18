@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Forgia logo (widgets::logo), centred in the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:translateX="30" android:translateY="30" android:scaleX="2.1818" android:scaleY="2.1818">
+        <path android:fillColor="#FF7A45" android:pathData="M0,0h10v10h-10z" />
+        <path android:fillColor="#FF7A45" android:pathData="M12,12h10v10h-10z" />
+        <path android:fillColor="#FF7A45" android:pathData="M12,0h4v4h-4z" />
+        <path android:fillColor="#FF7A45" android:pathData="M18,6h4v4h-4z" />
+        <path android:fillColor="#FF7A45" android:pathData="M0,12h4v4h-4z" />
+        <path android:fillColor="#FF7A45" android:pathData="M6,18h4v4h-4z" />
+    </group>
+</vector>

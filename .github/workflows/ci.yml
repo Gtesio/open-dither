@@ -64,11 +64,72 @@ jobs:
             target/release/${{ matrix.exe }}
             target/release/${{ matrix.cli }}
 
+  # Android APK (arm64): cargo-ndk builds libdither_forge.so, Gradle packages it.
+  # Signed with the key in the ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets
+  # so updates install over the previous version; without them, with a throwaway
+  # debug key (each build must then be uninstalled before installing the next).
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout does not support SHA-256 repositories yet, so clone by hand.
+      - name: Checkout
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
+          git log -1 --oneline
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Clippy (Android)
+        run: cargo clippy --target aarch64-linux-android -p dither-android -p dither-app -- -D warnings
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      - name: Rust library
+        run: cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build -p dither-android --release
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+      - name: APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          DITHER_FORGE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DITHER_FORGE_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -e
+          export ANDROID_NDK_VERSION=$(basename "$ANDROID_NDK_LATEST_HOME")
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export DITHER_FORGE_KEYSTORE="$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::No signing key in the secrets: the APK is signed with a throwaway debug key"
+          fi
+          cd android && gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../dither-forge-android.apk
+          ls -l ../dither-forge-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dither-forge-Android
+          path: dither-forge-android.apk
+
   # Every green build of main replaces the "latest" pre-release, so the newest
   # portable Windows .exe (and the Linux build) can be downloaded from Releases.
   release:
     name: Publish "latest" release
-    needs: build
+    needs: [build, android]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -136,6 +197,7 @@ jobs:
           cp packaging/LEGGIMI-Linux.txt LICENSE linux/
           cp -r ffmpeg/linux/. linux/
           tar -C linux -czf dist/dither-forge-linux-x64.tar.gz .
+          cp artifacts/dither-forge-Android/dither-forge-android.apk dist/
           ls -l dist
       - name: Replace the release
         env:
@@ -144,4 +206,4 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
             --title "Ultima versione (main, ${GITHUB_SHA::7})" \
-            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Da riga di comando: dither-forge-cli.exe (stessa cartella). ffmpeg e ffprobe per i video sono inclusi (licenza GPL, sorgenti in FFMPEG-LEGGIMI.txt)."
+            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Da riga di comando: dither-forge-cli.exe (stessa cartella). ffmpeg e ffprobe per i video sono inclusi (licenza GPL, sorgenti in FFMPEG-LEGGIMI.txt). Android (tablet e smartphone, arm64, Android 8+): scarica dither-forge-android.apk sul dispositivo e aprilo per installarlo."

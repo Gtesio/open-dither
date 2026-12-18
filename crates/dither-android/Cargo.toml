@@ -1,0 +1,17 @@
+[package]
+name = "dither-android"
+description = "Android library (libdither_forge.so) that starts the dither-app UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "dither_forge"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[target.'cfg(target_os = "android")'.dependencies]
+dither-app = { path = "../dither-app" }
+android-activity = { version = "0.6", features = ["native-activity"] }

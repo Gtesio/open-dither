@@ -1,0 +1,54 @@
+// The Rust UI is prebuilt into src/main/jniLibs/<abi>/libdither_forge.so by cargo-ndk
+// (see .github/workflows/ci.yml and android/README.md); this only packages the APK.
+plugins {
+    id "com.android.application"
+}
+
+def keystore = System.getenv("DITHER_FORGE_KEYSTORE")
+
+android {
+    namespace "io.github.gtesio.ditherforge"
+    compileSdk 35
+    ndkVersion System.getenv("ANDROID_NDK_VERSION") ?: null
+
+    defaultConfig {
+        applicationId "io.github.gtesio.ditherforge"
+        minSdk 26
+        // 34, not 35: Android 15 forces edge-to-edge drawing on apps targeting 35,
+        // which would put the UI under the status and navigation bars.
+        targetSdk 34
+        versionCode((System.getenv("DITHER_FORGE_VERSION_CODE") ?: "1") as int)
+        versionName "0.1.0"
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("DITHER_FORGE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("DITHER_FORGE_KEY_ALIAS") ?: "dither-forge"
+                keyPassword System.getenv("DITHER_FORGE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            // ffmpeg/ffprobe are programs packaged as lib*.so: they must exist as real
+            // files in the library folder to be run.
+            useLegacyPackaging true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

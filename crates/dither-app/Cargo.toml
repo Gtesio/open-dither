@@ -12,8 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 dither-core.workspace = true
-
-directories = "6"
 sys-locale = "0.3"
 log = "0.4"
 serde = { workspace = true }
@@ -25,3 +23,10 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = "0.38"
 rfd = "0.18"
+directories = "6"
+
+# Android: NativeActivity (accesskit needs GameActivity), JNI to talk to MainActivity.
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["android-native-activity", "default_fonts", "wgpu"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+jni = "0.21"
