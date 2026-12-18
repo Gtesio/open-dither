@@ -390,6 +390,7 @@ fn param_row(
     if resp.double_clicked() {
         *v = default;
     }
+    wheel_adjust(ui, row, v, lo, hi, integer);
     if integer {
         *v = v.round();
     }
@@ -480,6 +481,46 @@ fn param_row(
         ui.ctx().request_repaint();
     }
     changed
+}
+
+/// Mouse wheel over a parameter row changes the value; Shift = fine steps, Ctrl = big
+/// steps. The wheel is consumed so the panel doesn't scroll at the same time.
+fn wheel_adjust(ui: &mut Ui, row: egui::Rect, v: &mut f64, lo: f64, hi: f64, integer: bool) {
+    if !ui.rect_contains_pointer(row) || !ui.is_enabled() {
+        return;
+    }
+    let (d, shift, ctrl) = ui.input(|i| {
+        let d: f32 = i
+            .raw
+            .events
+            .iter()
+            .map(|e| match e {
+                egui::Event::MouseWheel { delta, .. } => delta.y + delta.x,
+                _ => 0.0,
+            })
+            .sum();
+        (d, i.modifiers.shift, i.modifiers.command)
+    });
+    if d == 0.0 {
+        return;
+    }
+    let span = (hi - lo).max(f64::EPSILON);
+    let base = if integer { 1.0 } else { span / 100.0 };
+    let step = match (shift, ctrl) {
+        (true, false) => {
+            if integer {
+                1.0
+            } else {
+                base / 10.0
+            }
+        }
+        (false, true) => base * if integer { 5.0 } else { 10.0 },
+        _ => base,
+    };
+    *v = (*v + d.signum() as f64 * step).clamp(lo, hi);
+    ui.input_mut(|i| {
+        i.smooth_scroll_delta = Vec2::ZERO;
+    });
 }
 
 /// The first number in `s` ("75 %", "+0,25", "3×"), with a comma read as a point.
