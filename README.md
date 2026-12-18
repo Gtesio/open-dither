@@ -1,6 +1,6 @@
 # dither-forge
 
-A desktop dithering app for **Windows and Linux**, written in Rust.
+A dithering app for **Windows, Linux and Android** (tablets and phones), written in Rust.
 
 Developed with the assistance of [Claude](https://claude.ai), Anthropic's AI assistant.
 
@@ -9,7 +9,8 @@ Developed with the assistance of [Claude](https://claude.ai), Anthropic's AI ass
 | Crate | What it is |
 |---|---|
 | `crates/dither-core` | The engine: algorithms, palettes, adjustments. **No GUI dependency**. Works on plain RGBA8 buffers, so it can be reused from other hosts (a CLI, or Godot through `godot-rust`/gdext). Optional features: `serde` (presets/palette JSON), `io` (PNG/JPG through the `image` crate). |
-| `crates/dither-app` | The egui desktop GUI (binary `dither-forge`). UI only: it calls `dither_core::process`. |
+| `crates/dither-app` | The egui GUI, as a library plus the desktop binary `dither-forge`. UI only: it calls `dither_core::process`. |
+| `crates/dither-android` | `libdither_forge.so` for the Android APK; the Gradle project around it is in `android/`. |
 | `crates/dither-cli` | Command-line tool (binary `dither-forge-cli`) for scripts and agents. |
 
 ## Build and run
@@ -21,6 +22,22 @@ cargo run -p dither-core --release --example sheet -- in.png out_dir [palette.js
 ```
 
 The `sheet` example renders an image with every algorithm, which is handy to compare them.
+
+## Android
+
+The `latest` release includes `dither-forge-android.apk` (arm64, Android 8 or newer): open
+it on the device to install it (allow installs from your browser or file manager when
+asked). It is the same app with layouts for small screens: on phones the canvas sits
+above one sheet with the Adjust, Chain, Look and Timeline tabs (drag its grip to resize,
+tap a tab again to fold it); on upright tablets the chain opens from the ▤ button. Pinch
+to zoom, drag with two fingers to pan.
+
+Files are opened through the system picker (copied into the app's cache first).
+Exports and saves need no picker: images go to `Pictures/Dither Forge`, videos to
+`Movies/Dither Forge`, presets, palettes and projects to `Documents/Dither Forge`.
+Video works as on desktop: ffmpeg and ffprobe, built for Android with x264 by
+`packaging/build-ffmpeg-android.sh`, ship inside the APK. Build instructions are in
+`android/README.md`.
 
 ## Video
 

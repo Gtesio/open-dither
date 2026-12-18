@@ -3,6 +3,8 @@
 //! `dither_core::process`, and shows the result. Look and layout follow the «Forgia»
 //! design (see `theme.rs`).
 
+#[cfg(target_os = "android")]
+pub mod android;
 mod app;
 mod batch;
 mod catalog;
@@ -28,6 +30,7 @@ mod ui_chain;
 mod ui_dialogs;
 mod ui_effects;
 mod ui_inspector;
+mod ui_layout;
 mod ui_light;
 mod ui_remap;
 mod ui_shapes;
@@ -87,6 +90,8 @@ impl eframe::App for App {
                 }
             }
         }
+        #[cfg(target_os = "android")]
+        android::tick(&ctx);
         commands::shortcuts(self, &ctx);
         self.open_dropped(&ctx);
         self.video_tick(&ctx);
@@ -94,11 +99,11 @@ impl eframe::App for App {
 
         let before = self.settings.clone();
         let tl_before = self.video.as_ref().map(|v| v.timeline.clone());
+        #[cfg(target_os = "android")]
+        ui_layout::safe_area(ui, android::insets(&ctx));
+        self.form = ui_layout::Form::of(&ctx);
         ui_shell::top_bar(self, ui);
-        ui_chain::panel(self, ui);
-        ui_shell::footer(self, ui);
-        ui_timeline::timeline(self, ui);
-        ui_inspector::inspector(self, ui);
+        ui_layout::panels(self, ui);
         ui_canvas::canvas(self, ui);
         ui_algo::window(self, &ctx);
         if std::mem::take(&mut self.remap_dirty) {

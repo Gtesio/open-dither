@@ -43,7 +43,7 @@ impl Default for Prefs {
 }
 
 fn path() -> Option<PathBuf> {
-    crate::logging::dirs().map(|d| d.config_dir().join("prefs.json"))
+    crate::logging::config_dir().map(|d| d.join("prefs.json"))
 }
 
 impl Prefs {

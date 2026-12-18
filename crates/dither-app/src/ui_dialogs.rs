@@ -101,7 +101,18 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .fixed_size(Vec2::new(840.0, 560.0))
+        .fixed_size(crate::ui_layout::dialog_size(
+            ctx,
+            // Taller when the two halves stack (narrow windows).
+            Vec2::new(
+                840.0,
+                if ctx.content_rect().width() < 840.0 {
+                    860.0
+                } else {
+                    560.0
+                },
+            ),
+        ))
         .frame(egui::Frame::window(&ctx.global_style()).inner_margin(0))
         .show(ctx, |ui| {
             // Header with tabs and close.
@@ -133,10 +144,12 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
                     });
                 });
             widgets::separator(ui);
-            match app.dialog_tab {
-                DialogTab::Export => export_tab(app, ui),
-                DialogTab::Batch => batch_tab(app, ui, ctx),
-            }
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| match app.dialog_tab {
+                    DialogTab::Export => export_tab(app, ui),
+                    DialogTab::Batch => batch_tab(app, ui, ctx),
+                });
         });
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.show_dialog = false;
@@ -202,20 +215,41 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
     if !available(app.export_format) {
         app.export_format = ExportFormat::Png;
     }
-    ui.horizontal_top(|ui| {
-        // Left: format and options.
-        egui::Frame::new().inner_margin(20).show(ui, |ui| {
-            ui.set_width(500.0);
+    // Side by side, or stacked when the window is narrow (phones, tablets upright).
+    let stacked = ui.available_width() < 820.0;
+    let layout = if stacked {
+        egui::Layout::top_down(egui::Align::Min)
+    } else {
+        egui::Layout::left_to_right(egui::Align::Min)
+    };
+    ui.with_layout(layout, |ui| {
+        // Format and options.
+        let pad = if stacked { 14 } else { 20 };
+        egui::Frame::new().inner_margin(pad).show(ui, |ui| {
+            ui.set_width(if stacked { ui.available_width() } else { 500.0 });
             ui.vertical(|ui| {
                 format_grid(app, ui, video, available);
                 ui.add_space(10.0);
                 format_options(app, ui);
                 ui.add_space(10.0);
+                if cfg!(target_os = "android") {
+                    ui.label(
+                        RichText::new(t(
+                            "Le immagini vanno in Immagini/Dither Forge, i video in \
+                             Film/Dither Forge.",
+                            "Images go to Pictures/Dither Forge, videos to \
+                             Movies/Dither Forge.",
+                        ))
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                    );
+                    return;
+                }
                 ui.label(t("Salva in", "Save to"));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut app.export_path)
-                            .desired_width(400.0)
+                            .desired_width((ui.available_width() - 90.0).min(400.0))
                             .font(egui::TextStyle::Monospace)
                             .hint_text(t("Scegli un percorso…", "Choose a path…")),
                     );
@@ -228,14 +262,18 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
         });
-        ui.painter().vline(
-            ui.cursor().left(),
-            ui.max_rect().y_range(),
-            Stroke::new(1.0, theme::BORDER),
-        );
-        // Right: preview and action.
-        egui::Frame::new().inner_margin(20).show(ui, |ui| {
-            ui.set_width(260.0);
+        if stacked {
+            widgets::separator(ui);
+        } else {
+            ui.painter().vline(
+                ui.cursor().left(),
+                ui.max_rect().y_range(),
+                Stroke::new(1.0, theme::BORDER),
+            );
+        }
+        // Preview and action.
+        egui::Frame::new().inner_margin(pad).show(ui, |ui| {
+            ui.set_width(if stacked { ui.available_width() } else { 260.0 });
             ui.vertical(|ui| preview_panel(app, ui, video, size));
         });
     });
@@ -248,6 +286,7 @@ fn format_grid(
     available: impl Fn(ExportFormat) -> bool,
 ) {
     ui.label(RichText::new(t("Formato", "Format")).family(theme::strong()));
+    let cols = (((ui.available_width() + 8.0) / 164.0) as usize).clamp(1, 3);
     egui::Grid::new("fmts").spacing([8.0, 8.0]).show(ui, |ui| {
         for (i, (fmt, name, sub)) in formats().into_iter().enumerate() {
             let enabled = available(fmt);
@@ -289,7 +328,7 @@ fn format_grid(
             } else if r.clicked() {
                 app.export_format = fmt;
             }
-            if i % 3 == 2 {
+            if i % cols == cols - 1 {
                 ui.end_row();
             }
         }
@@ -523,7 +562,8 @@ fn do_export(app: &mut App) {
     let path_ok = std::path::Path::new(app.export_path.trim())
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(want_ext));
-    if app.export_path.trim().is_empty() || !path_ok {
+    // Android always gets a new file in the shared folders.
+    if app.export_path.trim().is_empty() || !path_ok || cfg!(target_os = "android") {
         save_dialog(app, crate::media::EXPORT);
     } else {
         export_to(app, PathBuf::from(app.export_path.trim()));
