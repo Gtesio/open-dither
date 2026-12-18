@@ -38,6 +38,8 @@ pub fn run(app: AndroidApp) {
         // ffmpeg/ffprobe ship as lib*.so executables in the APK (see video_io::tool).
         std::env::set_var("DITHER_FORGE_FFMPEG", dir);
     }
+    let video = crate::video_io::available();
+    logcat(4, &format!("start; ffmpeg available: {video}"));
     let options = eframe::NativeOptions {
         android_app: Some(app),
         ..Default::default()
