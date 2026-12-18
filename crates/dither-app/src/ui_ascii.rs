@@ -1,5 +1,6 @@
 //! Inspector section of the ASCII tool.
 
+use crate::files;
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets::{self, row, slider_f32, slider_u32};
@@ -85,12 +86,12 @@ pub fn ascii_section(ui: &mut Ui, s: &mut AsciiSettings) {
                     ))
                     .clicked()
                 {
-                    if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Font", &["ttf", "otf", "ttc"])
-                        .pick_file()
-                    {
-                        s.font = AsciiFont::File(p.display().to_string());
-                    }
+                    files::Dialog::new()
+                        .filter("Font", &["ttf", "otf", "ttc"])
+                        .open("ascii-font");
+                }
+                if let Some(p) = files::take("ascii-font") {
+                    s.font = AsciiFont::File(p.display().to_string());
                 }
                 let mut kind = match s.font {
                     AsciiFont::Gothic => 1,

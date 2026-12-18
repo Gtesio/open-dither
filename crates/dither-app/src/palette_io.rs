@@ -1,6 +1,7 @@
 //! Palette files: import into the library, export, extraction from the image.
 
 use crate::i18n::t;
+use crate::media::{EXPORT_PALETTE, IMPORT_PALETTES};
 use crate::App;
 use dither_core::io::{self, has_ext};
 use dither_core::Palette;
@@ -34,12 +35,12 @@ impl App {
     }
 
     pub fn import_palettes(&mut self) {
-        let Some(paths) = rfd::FileDialog::new()
-            .add_filter("Palette", PALETTE_IMPORT_EXTS)
-            .pick_files()
-        else {
-            return;
-        };
+        crate::files::Dialog::new()
+            .filter("Palette", PALETTE_IMPORT_EXTS)
+            .open_many(IMPORT_PALETTES);
+    }
+
+    pub fn import_palette_files(&mut self, paths: Vec<PathBuf>) {
         let (mut ok, mut failed) = (0, Vec::new());
         let mut last = None;
         for path in &paths {
@@ -74,10 +75,11 @@ impl App {
     }
 
     pub fn export_palette(&mut self) {
+        palette_save_dialog(&self.settings.palette.name, EXPORT_PALETTE);
+    }
+
+    pub fn write_current_palette(&mut self, path: PathBuf) {
         let p = &self.settings.palette;
-        let Some(path) = palette_save_dialog(&p.name) else {
-            return;
-        };
         self.status = match write_palette(p, &path) {
             Ok(()) => crate::trf!(
                 "Palette salvata in {}",
@@ -148,9 +150,9 @@ pub fn read_palette(path: &std::path::Path) -> Result<Palette, String> {
 }
 
 /// Save dialog listing every palette format we write.
-pub fn palette_save_dialog(name: &str) -> Option<PathBuf> {
+pub fn palette_save_dialog(name: &str, key: impl std::hash::Hash) {
     use dither_core::palette_edit::PaletteFormat as F;
-    let mut d = rfd::FileDialog::new();
+    let mut d = crate::files::Dialog::new();
     for (label, f) in [
         (t("Palette JSON", "JSON palette"), F::Json),
         ("GIMP / Inkscape / Krita (.gpl)", F::Gpl),
@@ -159,9 +161,9 @@ pub fn palette_save_dialog(name: &str) -> Option<PathBuf> {
         ("JASC / PaintShop / Aseprite (.pal)", F::Jasc),
         ("Paint.NET (.txt)", F::PaintNet),
     ] {
-        d = d.add_filter(label, &[f.ext()]);
+        d = d.filter(label, &[f.ext()]);
     }
-    d.set_file_name(format!("{name}.json")).save_file()
+    d.file_name(format!("{name}.json")).save(key);
 }
 
 /// Write `p` in the format given by the file extension (JSON when unknown).

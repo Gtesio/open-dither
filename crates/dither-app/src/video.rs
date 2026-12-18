@@ -110,14 +110,11 @@ impl App {
         self.view_video && self.video.is_some()
     }
 
-    pub fn open_video_dialog(&mut self, ctx: &egui::Context) {
-        let mut dialog = rfd::FileDialog::new().add_filter("Video", video_io::VIDEO_EXTS);
-        if let Some(dir) = &self.prefs.last_open_dir {
-            dialog = dialog.set_directory(dir);
-        }
-        if let Some(path) = dialog.pick_file() {
-            self.open_video(ctx, path);
-        }
+    pub fn open_video_dialog(&mut self) {
+        crate::files::Dialog::new()
+            .filter("Video", video_io::VIDEO_EXTS)
+            .directory(self.prefs.last_open_dir.as_ref())
+            .open(crate::media::OPEN_VIDEO);
     }
 
     pub fn open_video(&mut self, ctx: &egui::Context, path: PathBuf) {

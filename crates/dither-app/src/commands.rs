@@ -91,7 +91,7 @@ pub fn shortcuts(app: &mut App, ctx: &egui::Context) {
     }
     for (cmd, key, _) in KEYS {
         if ctx.input_mut(|i| i.consume_shortcut(&key)) && enabled(app, cmd) {
-            run(app, ctx, cmd);
+            run(app, cmd);
         }
     }
 }
@@ -210,15 +210,15 @@ pub fn enabled(app: &App, cmd: Cmd) -> bool {
     }
 }
 
-pub fn run(app: &mut App, ctx: &egui::Context, cmd: Cmd) {
+pub fn run(app: &mut App, cmd: Cmd) {
     log::debug!("command: {cmd:?}");
     match cmd {
-        Cmd::OpenImage => app.open_image(ctx),
-        Cmd::OpenVideo => app.open_video_dialog(ctx),
-        Cmd::OpenProject => app.open_project_dialog(ctx),
+        Cmd::OpenImage => app.open_image(),
+        Cmd::OpenVideo => app.open_video_dialog(),
+        Cmd::OpenProject => app.open_project_dialog(),
         Cmd::SaveProject => app.save_project(false),
         Cmd::SaveProjectAs => app.save_project(true),
-        Cmd::ImportExternal => app.import_external_dialog(ctx),
+        Cmd::ImportExternal => app.import_external_dialog(),
         Cmd::LoadPreset => app.load_preset(),
         Cmd::SavePreset => app.save_preset(),
         Cmd::Export => {
@@ -309,8 +309,7 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui, title: &str, items: &[Item]) {
         }
     });
     if let Some(c) = picked {
-        let ctx = ui.ctx().clone();
-        run(app, &ctx, c);
+        run(app, c);
     }
 }
 
@@ -513,7 +512,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
             .is_some_and(|p| !area.response.rect.contains(p));
     if let Some(c) = run_cmd {
         app.palette.open = false;
-        run(app, ctx, c);
+        run(app, c);
     } else if esc || clicked_out {
         app.palette.open = false;
     }

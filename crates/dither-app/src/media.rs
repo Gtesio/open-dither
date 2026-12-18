@@ -6,6 +6,19 @@ use crate::{App, Source};
 use dither_core::compat;
 use dither_core::io::{self, has_ext};
 use dither_core::Image;
+
+// Keys of the file pickers asked by menu commands, answered in `App::poll_files`.
+pub const OPEN_MEDIA: &str = "open-media";
+pub const OPEN_VIDEO: &str = "open-video";
+pub const OPEN_PROJECT: &str = "open-project";
+pub const SAVE_PROJECT: &str = "save-project";
+pub const IMPORT_EXTERNAL: &str = "import-external";
+pub const SAVE_PRESET: &str = "save-preset";
+pub const LOAD_PRESET: &str = "load-preset";
+pub const EXPORT_LUT: &str = "export-lut";
+pub const IMPORT_PALETTES: &str = "import-palettes";
+pub const EXPORT_PALETTE: &str = "export-palette";
+pub const EXPORT: &str = "export";
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -66,20 +79,54 @@ impl App {
         }
     }
 
-    pub fn open_image(&mut self, ctx: &egui::Context) {
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter(
+    /// Act on the answers of file pickers asked by menu commands.
+    pub fn poll_files(&mut self, ctx: &egui::Context) {
+        use crate::files::{take, take_all};
+        if let Some(p) = take(OPEN_MEDIA) {
+            self.load_image(ctx, p);
+        }
+        if let Some(p) = take(OPEN_VIDEO) {
+            self.open_video(ctx, p);
+        }
+        if let Some(p) = take(OPEN_PROJECT) {
+            self.open_project(ctx, &p);
+        }
+        if let Some(p) = take(SAVE_PROJECT) {
+            self.write_project(p);
+        }
+        if let Some(p) = take(IMPORT_EXTERNAL) {
+            self.import_external(ctx, &p);
+        }
+        if let Some(p) = take(SAVE_PRESET) {
+            self.write_preset(p);
+        }
+        if let Some(p) = take(LOAD_PRESET) {
+            self.read_preset(p);
+        }
+        if let Some(p) = take(EXPORT_LUT) {
+            self.write_mapping_lut(p);
+        }
+        if let Some(p) = take_all(IMPORT_PALETTES) {
+            self.import_palette_files(p);
+        }
+        if let Some(p) = take(EXPORT_PALETTE) {
+            self.write_current_palette(p);
+        }
+        if let Some(p) = take(EXPORT) {
+            crate::ui_dialogs::export_to(self, p);
+        }
+    }
+
+    pub fn open_image(&mut self) {
+        crate::files::Dialog::new()
+            .filter(
                 t("Immagini e video", "Images and videos"),
                 &[io::IMAGE_EXTS, video_io::VIDEO_EXTS].concat(),
             )
-            .add_filter(t("Immagini", "Images"), io::IMAGE_EXTS)
-            .add_filter("Video", video_io::VIDEO_EXTS);
-        if let Some(dir) = &self.prefs.last_open_dir {
-            dialog = dialog.set_directory(dir);
-        }
-        if let Some(path) = dialog.pick_file() {
-            self.load_image(ctx, path);
-        }
+            .filter(t("Immagini", "Images"), io::IMAGE_EXTS)
+            .filter("Video", video_io::VIDEO_EXTS)
+            .directory(self.prefs.last_open_dir.as_ref())
+            .open(OPEN_MEDIA);
     }
 
     /// Open any supported file: project, external preset/project, video or image.
