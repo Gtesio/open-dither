@@ -505,10 +505,12 @@ mod serde_impl {
                     let bytes = decode(&data).ok_or_else(|| D::Error::custom("bad LUT data"))?;
                     check(size, bytes.len() / 6).map_err(D::Error::custom)?;
                     let v: Vec<f32> = bytes
-                        .chunks_exact(2)
-                        .map(|b| u16::from_le_bytes([b[0], b[1]]) as f32 / 65535.0)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&b| u16::from_le_bytes(b) as f32 / 65535.0)
                         .collect();
-                    let grid = v.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+                    let grid = v.as_chunks::<3>().0.to_vec();
                     Ok(Lut::new(
                         &title,
                         size,
