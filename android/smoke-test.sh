@@ -16,18 +16,21 @@ adb shell settings put system accelerometer_rotation 0
 adb shell am start -W -n $PKG/.MainActivity
 shot phone 25
 # Phone rotated while running (the window must follow the new size).
-adb shell settings put system user_rotation 1
+adb shell settings put system accelerometer_rotation 1
+adb emu rotate
 shot phone-landscape 8
-adb shell dumpsys window displays | grep -E "mCurrentRotation|cur=" | head -3
-adb logcat -d | grep -E "DitherForge|ditherforge|RustPanic|winit|wgpu|eframe|egui|ActivityTaskManager|android_activity|NativeActivity|threaded_app" | tail -n 80
-adb shell settings put system user_rotation 0
+adb shell dumpsys window displays | grep -E "mCurrentRotation" | head -2
+adb logcat -d | grep -E "DitherForge|AndroidRuntime|ActivityTaskManager.*dither" | tail -n 30
+adb emu rotate
+adb emu rotate
+adb emu rotate
 shot phone-back 6
 adb shell am force-stop $PKG
 adb shell wm size 1600x2560
 adb shell wm density 320
 adb shell am start -W -n $PKG/.MainActivity
 shot tablet-upright 20
-adb shell settings put system user_rotation 1
+adb emu rotate
 shot tablet-landscape 8
 adb shell pidof $PKG && echo "SMOKE: running" || echo "SMOKE: not running"
 adb logcat -d -s DitherForge:V AndroidRuntime:E libc:F DEBUG:F | tail -n 200
