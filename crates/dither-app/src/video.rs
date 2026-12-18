@@ -6,11 +6,13 @@
 //! by every frame.
 
 use crate::i18n::t;
+use crate::video_cache;
 use crate::video_io::{self, Progress, Stream, VideoInfo};
 use crate::{to_texture, App, Source};
 use dither_core::timeline::Timeline;
 use dither_core::{Image, Settings};
 use eframe::egui;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -41,6 +43,11 @@ pub struct VideoState {
     pub shown_fps: f32,
     last_shown: Option<Instant>,
     pub zoom: f32,
+    /// Dithered preview frames kept in memory for smooth playback.
+    pub cache: Option<video_cache::Cache>,
+    /// Inputs changed: the key of the cache to build, and since when it is wanted (the
+    /// rebuild waits until edits pause).
+    cache_wanted: Option<(u64, Instant)>,
 }
 
 pub const THUMBS: usize = 16;
@@ -184,6 +191,8 @@ impl App {
             shown_fps: 0.0,
             last_shown: None,
             zoom: 1.0,
+            cache: None,
+            cache_wanted: None,
         });
         self.view_video = true;
         self.zoom = None;
@@ -230,6 +239,8 @@ impl App {
             shown_fps: 0.0,
             last_shown: None,
             zoom: 1.0,
+            cache: None,
+            cache_wanted: None,
         });
         self.view_video = true;
         self.status = crate::trf!(
@@ -241,8 +252,24 @@ impl App {
         true
     }
 
-    /// Show a decoded frame as the current source image.
+    /// Show a decoded frame as the current source image and render it.
     fn show_frame(&mut self, ctx: &egui::Context, index: u32, img: Arc<Image>) {
+        self.set_frame(ctx, index, img);
+        self.request();
+    }
+
+    /// Show a frame from the preview cache: no rendering needed.
+    fn show_cached(&mut self, ctx: &egui::Context, index: u32, e: video_cache::Entry) {
+        self.set_frame(ctx, index, e.original);
+        // Results of renders still in flight are older: ignore them.
+        self.generation += 1;
+        self.shown_generation = self.generation;
+        self.result_img = Some(e.result);
+        self.refresh_result(ctx);
+    }
+
+    /// Make `img` (frame `index`) the current source and apply its keyframed values.
+    fn set_frame(&mut self, ctx: &egui::Context, index: u32, img: Arc<Image>) {
         let Some(v) = self.video.as_mut() else { return };
         v.frame = index.min(v.last_frame());
         let factor = (v.info.width as f32 / img.width() as f32).round().max(1.0) as u32;
@@ -272,7 +299,6 @@ impl App {
             preview: img,
             factor,
         });
-        self.request();
     }
 
     /// Decode the current frame again (e.g. after a preview-quality change).
@@ -282,6 +308,7 @@ impl App {
             v.still_preview = None;
             v.seek_to = Some(v.frame);
             v.stream = None;
+            v.cache = None;
         }
     }
 
@@ -299,6 +326,7 @@ impl App {
     /// Advance playback, apply seeks and collect decoded frames. Call once per UI frame,
     /// before the UI is drawn.
     pub fn video_tick(&mut self, ctx: &egui::Context) {
+        self.cache_tick(ctx);
         let busy = self.busy();
         let Some(v) = self.video.as_mut() else { return };
         // Thumbnails.
@@ -314,14 +342,22 @@ impl App {
                 }
             }
         }
-        // Seek: decode one frame in the background (the newest request wins).
+        // Seek: from the cache, or decode one frame in the background (the newest
+        // request wins).
         let mut shown = None;
+        let mut cached = None;
+        let step = Duration::from_secs_f64(1.0 / v.info.fps);
         if let Some(f) = v.seek_to.take() {
             let f = f.min(v.last_frame());
             v.stream = None;
-            if v.still.is_some() {
+            if let Some(e) = v.cache.as_ref().and_then(|c| c.get(f)) {
+                v.single = None;
                 v.frame = f;
-                v.next_due = Instant::now() + Duration::from_secs_f64(1.0 / v.info.fps);
+                v.next_due = Instant::now() + step;
+                cached = Some((f, e));
+            } else if v.still.is_some() {
+                v.frame = f;
+                v.next_due = Instant::now() + step;
                 shown = v.still_frame().map(|img| (f, img));
             } else {
                 let (tx, rx) = channel();
@@ -349,29 +385,37 @@ impl App {
                 }
             }
         }
-        if v.playing && v.still.is_some() && shown.is_none() {
+        let idle = shown.is_none() && cached.is_none() && v.single.is_none();
+        // The frame playback shows next (None at the end of a clip that doesn't loop).
+        let next = if v.frame >= v.last_frame() {
+            v.looping.then_some(0)
+        } else {
+            Some(v.frame + 1)
+        };
+        let from_cache = next.and_then(|f| v.cache.as_ref()?.get(f).map(|e| (f, e)));
+        if v.playing && idle && from_cache.is_some() {
+            // Ready in memory: play at the clip's own rate, whatever the render time.
+            v.stream = None;
+            let now = Instant::now();
+            if now >= v.next_due {
+                v.next_due = (v.next_due + step).max(now);
+                cached = from_cache;
+            }
+            ctx.request_repaint_after(v.next_due.saturating_duration_since(now));
+        } else if v.playing && v.still.is_some() && idle {
             let now = Instant::now();
             if now >= v.next_due && !busy {
-                let next = v.frame + 1;
-                let f = if next > v.last_frame() {
-                    if v.looping {
-                        Some(0)
-                    } else {
-                        v.playing = false;
-                        None
-                    }
-                } else {
-                    Some(next)
-                };
-                if let Some(f) = f {
+                if next.is_none() {
+                    v.playing = false;
+                }
+                if let Some(f) = next {
                     // Keep the clock steady; skip ahead if rendering can't keep up.
-                    let step = Duration::from_secs_f64(1.0 / v.info.fps);
                     v.next_due = (v.next_due + step).max(now);
                     shown = v.still_frame().map(|img| (f, img));
                 }
             }
             ctx.request_repaint_after(Duration::from_millis(5));
-        } else if v.playing && v.single.is_none() && shown.is_none() {
+        } else if v.playing && idle {
             if v.stream.is_none() {
                 match Stream::start(&v.path, &v.info, v.frame + 1, v.size, 3) {
                     Ok(s) => v.stream = Some(s),
@@ -388,7 +432,7 @@ impl App {
                     match s.rx.try_recv() {
                         Ok((f, img)) => {
                             shown = Some((f, Arc::new(img)));
-                            v.next_due = now + Duration::from_secs_f64(1.0 / v.info.fps);
+                            v.next_due = now + step;
                         }
                         Err(TryRecvError::Empty) => {}
                         Err(TryRecvError::Disconnected) => {
@@ -403,6 +447,9 @@ impl App {
                 }
             }
             ctx.request_repaint_after(Duration::from_millis(5));
+        }
+        if let Some((f, e)) = cached {
+            self.show_cached(ctx, f, e);
         }
         if let Some((f, img)) = shown {
             self.show_frame(ctx, f, img);
@@ -423,6 +470,99 @@ impl App {
                 };
             }
         }
+    }
+
+    /// Keep the preview cache in step with the clip, settings and timeline: drop it when
+    /// they change, rebuild it once edits pause.
+    fn cache_tick(&mut self, ctx: &egui::Context) {
+        let Some(v) = self.video.as_ref() else { return };
+        let exporting = v
+            .export
+            .as_ref()
+            .is_some_and(|p| !p.lock().unwrap().finished);
+        if !self.prefs.preview_cache || !self.view_video || exporting {
+            let v = self.video.as_mut().unwrap();
+            v.cache = None;
+            v.cache_wanted = None;
+            return;
+        }
+        let Some((key, factor)) = self.cache_key() else {
+            return;
+        };
+        let v = self.video.as_mut().unwrap();
+        if v.cache.as_ref().is_some_and(|c| c.key == key) {
+            v.cache_wanted = None;
+            return;
+        }
+        v.cache = None;
+        let now = Instant::now();
+        let since = match v.cache_wanted {
+            Some((k, since)) if k == key => since,
+            _ => {
+                v.cache_wanted = Some((key, now));
+                now
+            }
+        };
+        const PAUSE: Duration = Duration::from_millis(400);
+        if now - since < PAUSE {
+            ctx.request_repaint_after(PAUSE - (now - since));
+            return;
+        }
+        let ascii = self.settings.mode == dither_core::Mode::Ascii;
+        let settings = self.preview_settings(factor);
+        let v = self.video.as_mut().unwrap();
+        let input = match v.still.clone() {
+            Some(full) => {
+                let Some(preview) = v.still_frame() else {
+                    return;
+                };
+                video_cache::Input::Still {
+                    render: if ascii { full } else { preview.clone() },
+                    preview,
+                }
+            }
+            None => video_cache::Input::Video {
+                path: v.path.clone(),
+                size: v.size,
+            },
+        };
+        let job = video_cache::Job {
+            input,
+            info: v.info.clone(),
+            settings,
+            timeline: v.timeline.clone(),
+            first: v.frame,
+            budget_bytes: self.prefs.preview_cache_mb as usize * 1024 * 1024,
+        };
+        v.cache_wanted = None;
+        v.cache = Some(video_cache::Cache::start(key, job, ctx.clone()));
+    }
+
+    /// What the cached frames depend on, and the preview reduction factor.
+    fn cache_key(&mut self) -> Option<(u64, u32)> {
+        let v = self.video.as_mut()?;
+        let preview_w = match v.still {
+            Some(_) => v.still_frame()?.width(),
+            None => v.size.0,
+        };
+        let factor = (v.info.width as f32 / preview_w.max(1) as f32)
+            .round()
+            .max(1.0) as u32;
+        let v = self.video.as_ref()?;
+        // Keyframed values change every frame: take them at frame 0 so only real
+        // edits change the key.
+        let settings = v.timeline.apply_tracks(&self.preview_settings(factor), 0);
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(&settings).ok()?.hash(&mut h);
+        serde_json::to_string(&v.timeline).ok()?.hash(&mut h);
+        v.path.hash(&mut h);
+        v.size.hash(&mut h);
+        (v.info.frames, v.info.fps.to_bits()).hash(&mut h);
+        v.still
+            .as_ref()
+            .map(|s| Arc::as_ptr(s) as usize)
+            .hash(&mut h);
+        Some((h.finish(), factor))
     }
 
     /// After the UI: values changed by the user on keyframed parameters become

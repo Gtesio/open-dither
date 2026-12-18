@@ -19,6 +19,10 @@ pub struct Prefs {
     pub recent_algorithms: Vec<String>,
     /// Width of the inspector panel, in points.
     pub inspector_width: Option<f32>,
+    /// Video: dither preview frames ahead of time and keep them in memory.
+    pub preview_cache: bool,
+    /// Memory the preview cache may use, in MB.
+    pub preview_cache_mb: u32,
 }
 
 impl Default for Prefs {
@@ -32,6 +36,8 @@ impl Default for Prefs {
             favorite_algorithms: Vec::new(),
             recent_algorithms: Vec::new(),
             inspector_width: None,
+            preview_cache: true,
+            preview_cache_mb: 1024,
         }
     }
 }

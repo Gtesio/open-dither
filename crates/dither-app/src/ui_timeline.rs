@@ -91,6 +91,56 @@ fn transport(app: &mut App, ui: &mut egui::Ui) {
                 {
                     v.looping = !v.looping;
                 }
+                let on = app.prefs.preview_cache;
+                let status = v.cache.as_ref().map(|c| c.status());
+                let cb = egui::Button::new(RichText::new("⚡").color(if on {
+                    accent.text
+                } else {
+                    theme::TEXT_MUTED
+                }))
+                .fill(if on {
+                    theme::HOVER
+                } else {
+                    Color32::TRANSPARENT
+                });
+                let hint = match (on, status) {
+                    (false, _) => t(
+                        "Anteprima in memoria spenta: ogni fotogramma viene elaborato \
+                            mentre lo riproduci",
+                        "Memory preview off: each frame is processed while it plays",
+                    )
+                    .to_string(),
+                    (true, None) => t(
+                        "Anteprima in memoria: i fotogrammi vengono elaborati in \
+                            anticipo quando smetti di modificare",
+                        "Memory preview: frames are processed ahead once you stop editing",
+                    )
+                    .to_string(),
+                    (true, Some((ready, total, full, _))) => {
+                        let mut s = crate::trf!(
+                            "Anteprima in memoria: {} / {} fotogrammi pronti (barra sotto \
+                                il righello). Quelli pronti si riproducono a velocità \
+                                piena.",
+                            "Memory preview: {} / {} frames ready (bar under the ruler). \
+                                Ready frames play at full speed.",
+                            ready,
+                            total
+                        );
+                        if full {
+                            s += t(
+                                "\nMemoria esaurita: alza il limite nelle Impostazioni o \
+                                    abbassa la qualità dell'anteprima.",
+                                "\nOut of memory budget: raise the limit in Settings or \
+                                    lower the preview quality.",
+                            );
+                        }
+                        s
+                    }
+                };
+                if ui.add(cb).on_hover_text(hint).clicked() {
+                    app.prefs.preview_cache = !on;
+                    app.prefs.save();
+                }
                 ui.label(RichText::new(fmt_time(v.time())).monospace().size(13.0));
                 ui.label(
                     RichText::new(format!("/ {}", fmt_time(v.info.duration)))
@@ -444,6 +494,31 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                             Stroke::new(1.0, Color32::from_rgb(0x3A, 0x3A, 0x44)),
                             egui::StrokeKind::Outside,
                         );
+                        // Frames ready in the preview cache: a strip under the ruler.
+                        if let Some(c) = &v.cache {
+                            let mask = c.ready_mask();
+                            let y = rect.top() + RULER_H + 1.0;
+                            let mut i = 0;
+                            while i < mask.len() {
+                                if !mask[i] {
+                                    i += 1;
+                                    continue;
+                                }
+                                let a = i;
+                                while i < mask.len() && mask[i] {
+                                    i += 1;
+                                }
+                                let (xa, xb) = (
+                                    x_of(a as f32),
+                                    x_of(i as f32 - 1.0).max(x_of(a as f32) + 2.0),
+                                );
+                                p.rect_filled(
+                                    Rect::from_min_max(Pos2::new(xa, y), Pos2::new(xb, y + 3.0)),
+                                    1.0,
+                                    theme::OK,
+                                );
+                            }
+                        }
                         // Keyframes.
                         let mut y = rect.top() + RULER_H + CLIP_H;
                         for path in &paths {

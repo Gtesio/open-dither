@@ -24,10 +24,17 @@ The `sheet` example renders an image with every algorithm, which is handy to com
 
 ## Video
 
-Video needs `ffmpeg` and `ffprobe` (Linux: from the package manager; Windows: put
-`ffmpeg.exe` and `ffprobe.exe` next to `dither-forge.exe` or on the `PATH`). The
-`DITHER_FORGE_FFMPEG` environment variable can point to the folder that holds them.
-Settings (⚙) shows whether they were found.
+Video needs `ffmpeg` and `ffprobe`. The release archives bundle them next to the app
+(GPL builds from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), run as
+separate programs; version and source links in `FFMPEG-LEGGIMI.txt`). Lookup order:
+the `DITHER_FORGE_FFMPEG` environment variable (a folder), the app's folder, then the
+`PATH`. Settings (⚙) shows which one is used.
+
+Playback dithers each frame live. With the memory preview on (⚡ in the timeline, on
+by default) frames are dithered ahead in the background once edits pause and kept in
+memory up to a limit set in Settings (1 GB by default); ready frames, shown by the
+green strip under the ruler, play at the clip's real speed. Any edit to the settings
+or the timeline rebuilds it. Export always renders at full quality.
 
 Open a video with Ctrl+O or by dropping it on the window. The timeline at the bottom
 plays and scrubs the clip; "+ Anima un parametro" adds a keyframe track, and once a
@@ -105,7 +112,7 @@ Linux needs `libxkbcommon-dev libgtk-3-dev libwayland-dev` (or equivalents) to b
 CI builds Linux and Windows binaries on every push to main and publishes them as the
 **"latest" pre-release** (Releases page): `dither-forge-windows-x64.zip` is portable,
 just extract it and run `dither-forge.exe` (no installer; the C runtime is linked
-statically). For video, put `ffmpeg.exe` and `ffprobe.exe` next to it.
+statically). `ffmpeg.exe` and `ffprobe.exe` for video are included.
 
 ## File formats
 

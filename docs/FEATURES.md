@@ -79,6 +79,8 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Feature | Status |
 |---|---|
 | Timeline editor with live preview / live playback (play, loop, scrub, thumbnails) | ✅ |
+| Memory preview: frames dithered ahead in the background, real-speed playback, memory limit | ✅ |
+| ffmpeg/ffprobe bundled in the release archives (Windows and Linux) | ✅ |
 | Keyframed (animatable) parameters: any number in the settings (algorithm, scale, adjustments, effects, ASCII, shapes), linear / smooth / step interpolation | ✅ |
 | Temporal effects: pattern that moves every N frames, glitch seeds that change every N frames | ✅ |
 | Temporal variation effect: blue noise / white noise / Bayer / gradient pattern that changes every frame (intensity, speed, scale) | ✅ |

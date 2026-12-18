@@ -1,7 +1,8 @@
 //! Video input/output through the `ffmpeg` and `ffprobe` command-line tools.
 //!
 //! They are found, in order: `DITHER_FORGE_FFMPEG` (a folder holding both, or the path
-//! of `ffmpeg` itself), the folder of the dither-forge executable, then `PATH`.
+//! of `ffmpeg` itself), the folder of the dither-forge executable (the release zips
+//! bundle them there), then `PATH`.
 //! GIF and PNG-sequence export are written in Rust and need only the decoder.
 
 use crate::i18n::t;
@@ -15,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
-fn tool(name: &str) -> PathBuf {
+pub fn tool(name: &str) -> PathBuf {
     let file = format!("{name}{EXE}");
     if let Some(p) = std::env::var_os("DITHER_FORGE_FFMPEG").map(PathBuf::from) {
         if p.is_dir() {
@@ -48,6 +49,26 @@ fn command(name: &str) -> Command {
         c.creation_flags(0x0800_0000);
     }
     c
+}
+
+/// Where `ffmpeg` is taken from, for the Settings window.
+pub fn location() -> String {
+    let p = tool("ffmpeg");
+    if p.is_absolute() {
+        let bundled = std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(Path::to_path_buf))
+            .is_some_and(|d| p.parent() == Some(d.as_path()));
+        if bundled {
+            return t(
+                "ffmpeg incluso (cartella dell'app)",
+                "bundled ffmpeg (app folder)",
+            )
+            .into();
+        }
+        return p.display().to_string();
+    }
+    t("ffmpeg di sistema (PATH)", "system ffmpeg (PATH)").into()
 }
 
 /// True if `ffmpeg` and `ffprobe` can be run.
