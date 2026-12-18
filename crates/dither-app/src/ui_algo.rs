@@ -13,8 +13,8 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 /// Thumbnail size in pixels (3:2, like most photos).
-const THUMB_W: u32 = 168;
-const THUMB_H: u32 = 112;
+pub const THUMB_W: u32 = 168;
+pub const THUMB_H: u32 = 112;
 /// Card width in the browser grid.
 const CARD_W: f32 = 168.0;
 const BROWSER_W: f32 = 3.0 * CARD_W + 2.0 * 8.0 + 2.0 * 14.0;
@@ -88,7 +88,7 @@ fn matches(e: &Entry, query: &str) -> bool {
 }
 
 /// Centre crop of `src` to 3:2, resampled to the thumbnail size (box filter).
-fn thumb_source(src: &Image) -> Image {
+pub fn thumb_source(src: &Image) -> Image {
     let (sw, sh) = (src.width() as f32, src.height() as f32);
     let target = THUMB_W as f32 / THUMB_H as f32;
     let (cw, ch) = if sw / sh > target {
@@ -127,22 +127,15 @@ fn thumb_source(src: &Image) -> Image {
 /// Settings for one thumbnail: the user's palette and adjustments, this algorithm,
 /// sizes reduced like the preview does, no effects or light layers.
 fn thumb_settings(base: &Settings, alg: &Algorithm, factor: f32) -> Settings {
-    let mut s = Settings {
+    let s = Settings {
         adjustments: base.adjustments.clone(),
         palette: base.palette.clone(),
         metric: base.metric,
         algorithm: catalog::switch(&base.algorithm, alg),
+        scale: base.scale,
         ..Settings::default()
     };
-    s.scale = (base.scale as f32 / factor).round().max(1.0) as u32;
-    if let Algorithm::Woodcut {
-        spacing, smoothing, ..
-    } = &mut s.algorithm
-    {
-        *spacing = (*spacing / factor).max(2.0);
-        *smoothing /= factor;
-    }
-    s
+    crate::app::scaled_settings(&s, factor)
 }
 
 impl Thumbs {

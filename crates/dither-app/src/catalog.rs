@@ -88,7 +88,7 @@ pub fn woodcut_label(s: WoodcutStyle) -> &'static str {
     }
 }
 
-/// The default woodcut algorithm (used by the rail's "Incisione" tool).
+/// The default woodcut algorithm (used by the "Incisione" tool).
 pub fn woodcut(style: WoodcutStyle) -> Algorithm {
     Algorithm::Woodcut {
         style,

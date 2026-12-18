@@ -59,6 +59,26 @@ pub enum Mode {
     Clean,
 }
 
+/// Pipeline steps switched off (bypassed) without losing their settings. All off by
+/// default, so files written before this existed load unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
+pub struct Bypass {
+    pub adjustments: bool,
+    pub light: bool,
+    /// The dither / ASCII / shapes stage: the image passes through as in [`Mode::Clean`].
+    pub render: bool,
+    /// Colour replacements ([`Settings::remap`]).
+    pub remap: bool,
+}
+
+impl Bypass {
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Everything needed to turn an input image into a dithered one.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -86,6 +106,9 @@ pub struct Settings {
     pub shapes: ShapeSettings,
     /// Generated light layers (lens flares, sky, aurora, particles, pictures).
     pub light: LightSettings,
+    /// Steps switched off in the chain panel.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Bypass::is_none"))]
+    pub bypass: Bypass,
 }
 
 impl Default for Settings {
@@ -104,6 +127,18 @@ impl Default for Settings {
             ascii: AsciiSettings::default(),
             shapes: ShapeSettings::default(),
             light: LightSettings::default(),
+            bypass: Bypass::default(),
+        }
+    }
+}
+
+impl Settings {
+    /// The mode the pipeline really runs: [`Mode::Clean`] while the render step is bypassed.
+    pub fn active_mode(&self) -> Mode {
+        if self.bypass.render {
+            Mode::Clean
+        } else {
+            self.mode
         }
     }
 }
@@ -130,13 +165,15 @@ pub(crate) fn process_offset(input: &Image, settings: &Settings, offset: (u32, u
     if scale > 1 {
         out = out.upscale_nearest(scale, input.width(), input.height());
     }
-    settings.light.apply_stage(Stage::After, &mut out);
+    if !settings.bypass.light {
+        settings.light.apply_stage(Stage::After, &mut out);
+    }
     effects::apply_stage(&settings.effects, Stage::After, &mut out);
     log::debug!(
         "processed {}x{} with {} (scale {scale}, {} effects) in {:?}",
         input.width(),
         input.height(),
-        match settings.mode {
+        match settings.active_mode() {
             Mode::Dither => settings.algorithm.label(),
             Mode::Ascii => "ASCII".into(),
             Mode::Shapes => "shapes".into(),
@@ -150,7 +187,7 @@ pub(crate) fn process_offset(input: &Image, settings: &Settings, offset: (u32, u
 
 /// Pixel scale used by the pipeline: ASCII and shapes have their own cell size.
 pub(crate) fn effective_scale(settings: &Settings) -> u32 {
-    match settings.mode {
+    match settings.active_mode() {
         Mode::Dither => settings.scale.max(1),
         Mode::Ascii | Mode::Shapes | Mode::Clean => 1,
     }
@@ -164,8 +201,12 @@ fn prepare(input: &Image, settings: &Settings) -> Image {
     } else {
         input.clone()
     };
-    settings.adjustments.apply(&mut work);
-    settings.light.apply_stage(Stage::Before, &mut work);
+    if !settings.bypass.adjustments {
+        settings.adjustments.apply(&mut work);
+    }
+    if !settings.bypass.light {
+        settings.light.apply_stage(Stage::Before, &mut work);
+    }
     effects::apply_stage(&settings.effects, Stage::Before, &mut work);
     work
 }
@@ -193,7 +234,7 @@ fn render(mut work: Image, settings: &Settings) -> Image {
         Some(r) => (r, ColorMetric::Rgb),
         None => (&settings.palette, settings.metric),
     };
-    let mut out = match settings.mode {
+    let mut out = match settings.active_mode() {
         Mode::Dither => settings.algorithm.apply(&work, palette, metric),
         Mode::Ascii => ascii::convert(&work, &settings.ascii, palette, metric)
             .render(work.width(), work.height()),
@@ -213,7 +254,9 @@ fn render(mut work: Image, settings: &Settings) -> Image {
             }
         }
     }
-    settings.remap.apply(&settings.palette, &mut out);
+    if !settings.bypass.remap {
+        settings.remap.apply(&settings.palette, &mut out);
+    }
     out
 }
 
@@ -262,8 +305,41 @@ fn apply_tone_cuts(img: &mut Image, cuts: &[f32], n: usize) {
 pub fn ascii_art(input: &Image, settings: &Settings) -> ascii::AsciiArt {
     let mut s = settings.clone();
     s.mode = Mode::Ascii;
+    s.bypass.render = false;
     let work = prepare(input, &s);
     ascii::convert(&work, &s.ascii, &s.palette, s.metric)
+}
+
+#[cfg(test)]
+mod bypass_tests {
+    use super::*;
+
+    #[test]
+    fn bypassed_steps_are_skipped_and_kept() {
+        let mut img = Image::new(4, 1, [0, 0, 0, 255]);
+        for x in 0..4 {
+            img.set(x, 0, [100, 100, 100, 255]);
+        }
+        let mut s = Settings::default();
+        s.adjustments.invert = true;
+        let on = process(&img, &s);
+        s.bypass.adjustments = true;
+        let off = process(&img, &s);
+        assert_ne!(on, off);
+        // Render bypassed: the grey passes through untouched.
+        s.bypass.render = true;
+        assert_eq!(process(&img, &s).get(0, 0), [100, 100, 100, 255]);
+        assert_eq!(s.mode, Mode::Dither);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn old_files_load_without_bypass() {
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!json.contains("bypass"));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(back.bypass.is_none());
+    }
 }
 
 #[cfg(test)]

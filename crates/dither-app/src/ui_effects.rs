@@ -148,12 +148,20 @@ pub fn effect_stack(
     }
 
     ui.add_space(4.0);
-    let add = ui
-        .add_enabled_ui(true, |ui| {
-            widgets::dashed(ui, t("+ Aggiungi effetto", "+ Add effect"))
-        })
-        .inner;
-    egui::Popup::menu(&add)
+    let add = widgets::dashed(ui, t("+ Aggiungi effetto", "+ Add effect"));
+    changed |= add_menu(&add, layers, selected);
+    changed
+}
+
+/// The searchable effect menu under `button`: the picked effect is appended (and
+/// selected). Returns true if one was added.
+pub fn add_menu(
+    button: &egui::Response,
+    layers: &mut Vec<Layer>,
+    selected: &mut Option<usize>,
+) -> bool {
+    let mut changed = false;
+    egui::Popup::menu(button)
         .width(260.0)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {

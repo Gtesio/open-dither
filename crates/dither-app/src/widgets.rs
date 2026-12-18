@@ -596,12 +596,20 @@ pub fn section_ex(
     default_open: bool,
     body: impl FnOnce(&mut Ui),
 ) -> bool {
+    let focused = ui
+        .ctx()
+        .data(|d| d.get_temp::<String>(focus_key()))
+        .is_some_and(|f| f == id);
     let id = ui.make_persistent_id(id);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
         ui.ctx(),
         id,
         default_open,
     );
+    if focused {
+        state.set_open(true);
+        ui.ctx().data_mut(|d| d.remove::<String>(focus_key()));
+    }
     let open = state.is_open();
     let w = ui.available_width();
     let hrect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(w, 40.0));
@@ -643,6 +651,9 @@ pub fn section_ex(
         ui.add(egui::Label::new(RichText::new(summary).size(12.0).color(col)).truncate());
     });
     ui.advance_cursor_after_rect(hrect);
+    if focused {
+        ui.scroll_to_rect(hrect, Some(egui::Align::TOP));
+    }
     if resp.clicked() {
         state.toggle(ui);
     }
@@ -665,6 +676,15 @@ pub fn section_ex(
     }
     separator(ui);
     reset
+}
+
+fn focus_key() -> egui::Id {
+    egui::Id::unique("focus-section")
+}
+
+/// Open the inspector section with this id and scroll it into view when next drawn.
+pub fn focus_section(ctx: &egui::Context, id: &str) {
+    ctx.data_mut(|d| d.insert_temp(focus_key(), id.to_string()));
 }
 
 pub fn separator(ui: &mut Ui) {

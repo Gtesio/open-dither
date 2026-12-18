@@ -34,13 +34,23 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            let (title, sub) = tool_title(app.tool());
-                            ui.label(
-                                RichText::new(title)
-                                    .family(theme::display())
-                                    .size(17.0)
-                                    .color(theme::TEXT),
+                            let mut tool = app.tool();
+                            let changed = widgets::segmented(
+                                ui,
+                                &mut tool,
+                                &[
+                                    (Tool::Dither, "Dither"),
+                                    (Tool::Ascii, "ASCII"),
+                                    (Tool::Shapes, t("Forme", "Shapes")),
+                                    (Tool::Woodcut, t("Incisione", "Woodcut")),
+                                    (Tool::Light, t("Luce", "Light")),
+                                ],
                             );
+                            if changed {
+                                app.set_tool(tool);
+                            }
+                            ui.add_space(4.0);
+                            let sub = tool_hint(app.tool());
                             ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
                         });
                     widgets::separator(ui);
@@ -587,43 +597,28 @@ fn effects(app: &mut App, ui: &mut egui::Ui) {
     );
 }
 
-/// Inspector heading and subtitle of a tool.
-fn tool_title(tool: Tool) -> (&'static str, &'static str) {
+/// One line on what a tool does, under the tool tabs.
+fn tool_hint(tool: Tool) -> &'static str {
     match tool {
-        Tool::Dither => (
-            "Dithering",
-            t(
-                "Algoritmo, palette ed effetti. Tutto si aggiorna dal vivo.",
-                "Algorithm, palette and effects. Everything updates live.",
-            ),
+        Tool::Dither => t(
+            "Algoritmo, palette ed effetti. Tutto si aggiorna dal vivo.",
+            "Algorithm, palette and effects. Everything updates live.",
         ),
-        Tool::Ascii => (
-            "ASCII",
-            t(
-                "L'immagine diventa testo: un carattere per cella.",
-                "The image becomes text: one character per cell.",
-            ),
+        Tool::Ascii => t(
+            "L'immagine diventa testo: un carattere per cella.",
+            "The image becomes text: one character per cell.",
         ),
-        Tool::Shapes => (
-            t("Forme", "Shapes"),
-            t(
-                "Una forma per cella, scelta in base alla luminosità.",
-                "One shape per cell, chosen by brightness.",
-            ),
+        Tool::Shapes => t(
+            "Una forma per cella, scelta in base alla luminosità.",
+            "One shape per cell, chosen by brightness.",
         ),
-        Tool::Woodcut => (
-            t("Incisione", "Woodcut"),
-            t(
-                "Stili da xilografia medievale: linee e neri pieni.",
-                "Medieval woodcut styles: lines and solid blacks.",
-            ),
+        Tool::Woodcut => t(
+            "Stili da xilografia medievale: linee e neri pieni.",
+            "Medieval woodcut styles: lines and solid blacks.",
         ),
-        Tool::Light => (
-            t("Luce", "Light"),
-            t(
-                "Lens flare, cielo, aurora e particelle sopra o dentro l'immagine.",
-                "Lens flare, sky, aurora and particles over or inside the image.",
-            ),
+        Tool::Light => t(
+            "Lens flare, cielo, aurora e particelle sopra o dentro l'immagine.",
+            "Lens flare, sky, aurora and particles over or inside the image.",
         ),
     }
 }
