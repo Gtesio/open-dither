@@ -74,7 +74,7 @@ impl Library {
     }
 }
 
-fn sanitize(s: &str) -> String {
+pub fn sanitize(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_alphanumeric() || c == ' ' || c == '-' {

@@ -41,7 +41,7 @@ pub enum Compare {
     Result,
 }
 
-/// Left rail tools. Derived from the settings (mode and algorithm), see [`App::tool`].
+/// Inspector tools. Derived from the settings (mode and algorithm), see [`App::tool`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
     Dither,
@@ -145,6 +145,11 @@ pub struct App {
     pub selected_light: Option<usize>,
     /// The Light tool is open (light layers work with every render mode).
     pub light_focus: bool,
+    /// Left panel: processing chain or look library.
+    pub left_tab: crate::ui_chain::LeftTab,
+    /// Effect being dragged in the chain panel.
+    pub chain_drag: Option<usize>,
+    pub looks: crate::looks::Looks,
     pub selected_swatch: usize,
     pub extract_count: usize,
     pub status: String,
@@ -198,11 +203,16 @@ impl Default for VideoExportUi {
 }
 
 impl App {
-    /// The rail tool matching the current settings.
+    /// The tool open in the inspector.
     pub fn tool(&self) -> Tool {
         if self.light_focus {
             return Tool::Light;
         }
+        self.mode_tool()
+    }
+
+    /// The tool matching the render mode (and algorithm) of the settings.
+    pub fn mode_tool(&self) -> Tool {
         match self.settings.mode {
             dither_core::Mode::Clean => Tool::Light,
             dither_core::Mode::Ascii => Tool::Ascii,
@@ -282,6 +292,9 @@ impl App {
             selected_effect: None,
             selected_light: None,
             light_focus: false,
+            left_tab: crate::ui_chain::LeftTab::default(),
+            chain_drag: None,
+            looks: crate::looks::Looks::load(),
             selected_swatch: 0,
             extract_count: 8,
             status: t("Pronto", "Ready").into(),
@@ -345,18 +358,7 @@ impl App {
     /// The current settings for a preview reduced by `factor`, keeping the look of
     /// pixel-sized values.
     pub fn preview_settings(&self, factor: u32) -> Settings {
-        let mut settings = self.settings.clone();
-        let f = factor.max(1) as f32;
-        settings.scale = (settings.scale as f32 / f).round().max(1.0) as u32;
-        settings.shapes.cell = (settings.shapes.cell as f32 / f).round().max(3.0) as u32;
-        if let dither_core::Algorithm::Woodcut {
-            spacing, smoothing, ..
-        } = &mut settings.algorithm
-        {
-            *spacing /= f;
-            *smoothing /= f;
-        }
-        settings
+        scaled_settings(&self.settings, factor.max(1) as f32)
     }
 
     /// Queue a new preview render with the current settings.
@@ -431,4 +433,20 @@ impl App {
             self.logged_status = self.status.clone();
         }
     }
+}
+
+/// `settings` for an image reduced by `f`, keeping the look of pixel-sized values.
+pub fn scaled_settings(settings: &Settings, f: f32) -> Settings {
+    let mut settings = settings.clone();
+    let f = f.max(1.0);
+    settings.scale = (settings.scale as f32 / f).round().max(1.0) as u32;
+    settings.shapes.cell = (settings.shapes.cell as f32 / f).round().max(3.0) as u32;
+    if let dither_core::Algorithm::Woodcut {
+        spacing, smoothing, ..
+    } = &mut settings.algorithm
+    {
+        *spacing = (*spacing / f).max(2.0);
+        *smoothing /= f;
+    }
+    settings
 }

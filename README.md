@@ -151,8 +151,17 @@ whole effect stack, disabled effects included) in a versioned JSON file.
 
 ## Interface
 
-The app uses the «Forgia» design: a dark interface with a tool rail on the left, the canvas
-with split before/after compare in the middle and the inspector on the right. The interface is
+The app uses the «Forgia» design: a dark interface with the processing chain on the left, the
+canvas with split before/after compare in the middle and the inspector on the right, whose tabs
+switch tool (Dither, ASCII, Shapes, Woodcut, Light).
+
+The left panel has two tabs. **Chain** lists the steps applied to the image in order
+(adjustments, light, effects before the dither, algorithm/ASCII/shapes, palette, colour
+replacements, effects after the dither). Each step has an on/off switch that keeps its
+settings (saved in presets and projects as `bypass`); click a step to open it in the
+inspector; drag an effect to reorder it, also across the dither to move it before or after.
+**Look** shows the open image with starting styles, your saved looks (presets kept in the
+data folder under `looks/`) and your favourite algorithms; a click applies one. The interface is
 available in English and Italian: it starts in the system language and can be switched in
 Settings (⚙) → Language. The accent colour can be changed there too. The bundled fonts (Inter, Space Grotesk,
 JetBrains Mono) are under the SIL Open Font License; see `crates/dither-app/assets/fonts/`.
