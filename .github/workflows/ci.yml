@@ -83,16 +83,58 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      # ffmpeg/ffprobe ship next to the app as separate programs (GPL build from
+      # BtbN/FFmpeg-Builds: newest stable release, else master). If the download
+      # fails the release goes out without them and the app uses the system ffmpeg.
+      - name: Fetch ffmpeg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          mkdir -p ffmpeg/win ffmpeg/linux
+          names=$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].name' || true)
+          pick() {
+            local n
+            n=$(grep -E "^ffmpeg-n[0-9.]+-latest-$1-gpl-[0-9.]+\.$2$" <<<"$names" | sort -V | tail -1)
+            echo "${n:-ffmpeg-master-latest-$1-gpl.$2}"
+          }
+          get() {
+            curl -fsSL --retry 3 -o "$2" "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$1"
+          }
+          win=$(pick win64 zip); linux=$(pick linux64 tar.xz)
+          echo "Windows: $win"; echo "Linux: $linux"
+          if get "$win" w.zip && unzip -q w.zip -d wx; then
+            d=$(ls -d wx/*/)
+            cp "$d"bin/ffmpeg.exe "$d"bin/ffprobe.exe ffmpeg/win/
+            cp "$d"LICENSE.txt ffmpeg/win/FFMPEG-LICENSE.txt
+            sed "s|__VERSION__|$(basename "$d")|" packaging/FFMPEG-LEGGIMI.txt > ffmpeg/win/FFMPEG-LEGGIMI.txt
+          else
+            echo "::warning::ffmpeg for Windows not downloaded: the zip ships without it"
+            rm -rf ffmpeg/win/*
+          fi
+          if get "$linux" l.tar.xz && mkdir lx && tar -xJf l.tar.xz -C lx; then
+            d=$(ls -d lx/*/)
+            cp "$d"bin/ffmpeg "$d"bin/ffprobe ffmpeg/linux/
+            cp "$d"LICENSE.txt ffmpeg/linux/FFMPEG-LICENSE.txt
+            ver=$("$d"bin/ffmpeg -version | head -1)
+            sed "s|__VERSION__|$ver|" packaging/FFMPEG-LEGGIMI.txt > ffmpeg/linux/FFMPEG-LEGGIMI.txt
+          else
+            echo "::warning::ffmpeg for Linux not downloaded: the archive ships without it"
+            rm -rf ffmpeg/linux/*
+          fi
+          ls -l ffmpeg/win ffmpeg/linux
       - name: Package
         run: |
           set -e
           mkdir -p dist win linux
           cp artifacts/dither-forge-Windows/dither-forge.exe artifacts/dither-forge-Windows/dither-forge-cli.exe win/
           cp packaging/LEGGIMI-Windows.txt LICENSE win/
+          cp -r ffmpeg/win/. win/
           (cd win && zip -q -9 ../dist/dither-forge-windows-x64.zip *)
           cp artifacts/dither-forge-Linux/dither-forge artifacts/dither-forge-Linux/dither-forge-cli linux/
           chmod +x linux/dither-forge linux/dither-forge-cli
           cp packaging/LEGGIMI-Linux.txt LICENSE linux/
+          cp -r ffmpeg/linux/. linux/
           tar -C linux -czf dist/dither-forge-linux-x64.tar.gz .
           ls -l dist
       - name: Replace the release
@@ -102,4 +144,4 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest dist/* --prerelease --target "$GITHUB_SHA" \
             --title "Ultima versione (main, ${GITHUB_SHA::7})" \
-            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Da riga di comando: dither-forge-cli.exe (stessa cartella). Per i video metti ffmpeg.exe e ffprobe.exe nella stessa cartella."
+            --notes "Compilata automaticamente dall'ultimo commit su main. Windows: scarica dither-forge-windows-x64.zip, estrai e avvia dither-forge.exe (nessuna installazione). Da riga di comando: dither-forge-cli.exe (stessa cartella). ffmpeg e ffprobe per i video sono inclusi (licenza GPL, sorgenti in FFMPEG-LEGGIMI.txt)."

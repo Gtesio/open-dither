@@ -342,13 +342,11 @@ impl App {
         };
     }
 
-    /// Queue a new preview render with the current settings.
-    pub fn request(&mut self) {
-        let Some(src) = &self.source else { return };
-        self.generation += 1;
+    /// The current settings for a preview reduced by `factor`, keeping the look of
+    /// pixel-sized values.
+    pub fn preview_settings(&self, factor: u32) -> Settings {
         let mut settings = self.settings.clone();
-        // Keep the look of the pixel scale on a reduced preview.
-        let f = src.factor as f32;
+        let f = factor.max(1) as f32;
         settings.scale = (settings.scale as f32 / f).round().max(1.0) as u32;
         settings.shapes.cell = (settings.shapes.cell as f32 / f).round().max(3.0) as u32;
         if let dither_core::Algorithm::Woodcut {
@@ -358,6 +356,14 @@ impl App {
             *spacing /= f;
             *smoothing /= f;
         }
+        settings
+    }
+
+    /// Queue a new preview render with the current settings.
+    pub fn request(&mut self) {
+        let Some(src) = &self.source else { return };
+        self.generation += 1;
+        let settings = self.preview_settings(src.factor);
         // Characters need real pixels to stay readable: ASCII always renders at full size.
         let source = if settings.mode == dither_core::Mode::Ascii {
             src.full.clone()

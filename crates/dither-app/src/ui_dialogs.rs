@@ -873,6 +873,37 @@ fn settings(app: &mut App, ctx: &egui::Context) {
                     app.ffmpeg_ok = None;
                 }
             });
+            if ok {
+                ui.label(
+                    RichText::new(crate::video_io::location())
+                        .small()
+                        .color(theme::TEXT_MUTED),
+                );
+            }
+            let cache_changed = ui.horizontal(|ui| {
+                let a = ui
+                    .checkbox(
+                        &mut app.prefs.preview_cache,
+                        t("Anteprima video in memoria", "Video preview in memory"),
+                    )
+                    .on_hover_text(t(
+                        "Elabora in anticipo i fotogrammi dell'anteprima, così la riproduzione \
+                        va a velocità piena. L'esportazione resta a piena qualità.",
+                        "Processes preview frames ahead so playback runs at full speed. \
+                        Export stays at full quality.",
+                    ));
+                ui.label(RichText::new(t("limite", "limit")).color(theme::TEXT_MUTED));
+                let b = ui.add(
+                    egui::DragValue::new(&mut app.prefs.preview_cache_mb)
+                        .range(128..=16384)
+                        .speed(16)
+                        .suffix(" MB"),
+                );
+                a.changed() || b.changed()
+            });
+            if cache_changed.inner {
+                app.prefs.save();
+            }
             if !ok {
                 ui.label(
                     RichText::new(t(

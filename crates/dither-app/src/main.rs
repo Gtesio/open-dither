@@ -32,6 +32,7 @@ mod ui_shapes;
 mod ui_shell;
 mod ui_timeline;
 mod video;
+mod video_cache;
 mod video_io;
 mod widgets;
 mod worker;

@@ -3,4 +3,5 @@ Dither Forge per Linux
 
 Estrai l'archivio ed esegui ./dither-forge (non serve installare nulla).
 Da riga di comando: ./dither-forge-cli help
-Per i video installa ffmpeg dal gestore pacchetti (es. sudo apt install ffmpeg).
+ffmpeg e ffprobe (statici, licenza GPL: vedi FFMPEG-LEGGIMI.txt) sono inclusi
+per i video. Se li cancelli, l'app usa quello di sistema (es. sudo apt install ffmpeg).

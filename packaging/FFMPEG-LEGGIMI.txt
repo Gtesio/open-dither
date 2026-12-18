@@ -1,0 +1,27 @@
+ffmpeg incluso in Dither Forge
+==============================
+
+ffmpeg e ffprobe (in questa cartella) servono a Dither Forge per aprire,
+mostrare in anteprima ed esportare i video. Sono programmi separati: Dither
+Forge li avvia come comandi esterni e non contiene il loro codice.
+
+Versione: __VERSION__
+Build: FFmpeg-Builds di BtbN, variante "gpl" (include x264 per l'export MP4)
+  https://github.com/BtbN/FFmpeg-Builds
+
+Licenza: GNU GPL (vedi FFMPEG-LICENSE.txt). Il codice sorgente di FFmpeg è su
+  https://ffmpeg.org/download.html
+  https://github.com/FFmpeg/FFmpeg
+e gli script che producono questa build, con l'elenco e le versioni delle
+librerie incluse, su https://github.com/BtbN/FFmpeg-Builds .
+
+Per usare un altro ffmpeg: cancella questi due file (verrà usato quello di
+sistema nel PATH) oppure imposta la variabile DITHER_FORGE_FFMPEG con la
+cartella che lo contiene.
+
+---
+
+Bundled ffmpeg: ffmpeg and ffprobe are separate programs that Dither Forge
+runs to open, preview and export videos. Licence: GNU GPL (FFMPEG-LICENSE.txt).
+Sources: https://ffmpeg.org/download.html, build scripts:
+https://github.com/BtbN/FFmpeg-Builds .
