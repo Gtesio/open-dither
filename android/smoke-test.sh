@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the APK on the running emulator, starts it, and reports whether it is still
 # alive after a while, with its log and a screenshot (base64 between markers, so it
-# can be read from the job log). Used by .github/workflows/android-smoke.yml.
+# can be read from the job log). Used by the smoke-test job in .github/workflows/ci.yml.
 set -x
 APK=$1
 adb install -r "$APK" || exit 1
