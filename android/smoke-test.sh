@@ -15,9 +15,15 @@ adb logcat -c
 adb shell settings put system accelerometer_rotation 0
 adb shell am start -W -n $PKG/.MainActivity
 shot phone 25
+# Phone rotated while running (the window must follow the new size).
+adb shell settings put system user_rotation 1
+shot phone-landscape 8
+adb shell settings put system user_rotation 0
+adb shell am force-stop $PKG
 adb shell wm size 1600x2560
 adb shell wm density 320
-shot tablet-upright 8
+adb shell am start -W -n $PKG/.MainActivity
+shot tablet-upright 20
 adb shell settings put system user_rotation 1
 shot tablet-landscape 8
 adb shell pidof $PKG && echo "SMOKE: running" || echo "SMOKE: not running"
