@@ -6,6 +6,19 @@ use dither_core::io::{self, has_ext};
 use dither_core::Palette;
 use std::path::PathBuf;
 
+/// Where index `i` ends up after moving `from` to `to`.
+fn moved_index(i: usize, from: usize, to: usize) -> usize {
+    if i == from {
+        to
+    } else if from < to && i > from && i <= to {
+        i - 1
+    } else if from > to && i >= to && i < from {
+        i + 1
+    } else {
+        i
+    }
+}
+
 impl App {
     /// Add `p` to the user library and report it in the status bar.
     pub fn save_to_library(&mut self, p: Palette) {
@@ -78,6 +91,29 @@ impl App {
         };
     }
 
+    /// Move palette colour `from` to position `to`; remap entries and selection follow.
+    pub fn move_swatch(&mut self, from: usize, to: usize) {
+        let n = self.settings.palette.colors.len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        fn mv<T>(v: &mut Vec<T>, from: usize, to: usize) {
+            if from < v.len() && to < v.len() {
+                let x = v.remove(from);
+                v.insert(to, x);
+            }
+        }
+        let pal = &mut self.settings.palette;
+        mv(&mut pal.colors, from, to);
+        if let Some(s) = pal.shares.as_mut() {
+            mv(s, from, to);
+        }
+        mv(&mut self.settings.remap.entries, from, to);
+        let follow = |i: usize| moved_index(i, from, to);
+        self.selected_swatch = moved_index(self.selected_swatch, from, to);
+        self.highlight = self.highlight.map(follow);
+    }
+
     pub fn extract_palette(&mut self) {
         if let Some(src) = &self.source {
             let p = Palette::extract(&src.full, self.extract_count);
@@ -136,4 +172,19 @@ pub fn write_palette(p: &Palette, path: &std::path::Path) -> std::io::Result<()>
         .and_then(|e| PaletteFormat::from_ext(&e.to_string_lossy()))
         .unwrap_or(PaletteFormat::Json);
     std::fs::write(path, encode(p, f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved_index;
+
+    #[test]
+    fn indices_follow_a_move() {
+        let mut v = vec![0, 1, 2, 3];
+        let x = v.remove(1);
+        v.insert(3, x);
+        let after: Vec<usize> = (0..4).map(|i| moved_index(i, 1, 3)).collect();
+        assert_eq!(after, vec![0, 3, 1, 2]);
+        assert_eq!(v, vec![0, 2, 3, 1]);
+    }
 }
