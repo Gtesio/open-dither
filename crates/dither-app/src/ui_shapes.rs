@@ -1,5 +1,6 @@
 //! Inspector section of the Shapes tool.
 
+use crate::files;
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets::{self, row, slider_f32, slider_u32};
@@ -370,24 +371,24 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
             if s.custom.len() < 32
                 && widgets::dashed(ui, t("+ Forma da immagine…", "+ Shape from image…")).clicked()
             {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
-                    .pick_file()
-                {
-                    match dither_core::io::load(&path) {
-                        Ok(img) => {
-                            let name = path
-                                .file_stem()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "forma".into());
-                            s.custom.push(CustomShape::from_image(name, &img));
-                            // Use it right away in the densest band.
-                            if let Some(b) = s.bands.last_mut() {
-                                b.shape = Shape::Custom(s.custom.len() as u16 - 1);
-                            }
+                files::Dialog::new()
+                    .filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
+                    .open("custom-shape");
+            }
+            if let Some(path) = files::take("custom-shape") {
+                match dither_core::io::load(&path) {
+                    Ok(img) => {
+                        let name = path
+                            .file_stem()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "forma".into());
+                        s.custom.push(CustomShape::from_image(name, &img));
+                        // Use it right away in the densest band.
+                        if let Some(b) = s.bands.last_mut() {
+                            b.shape = Shape::Custom(s.custom.len() as u16 - 1);
                         }
-                        Err(e) => log::warn!("custom shape {}: {e}", path.display()),
                     }
+                    Err(e) => log::warn!("custom shape {}: {e}", path.display()),
                 }
             }
         },

@@ -20,7 +20,6 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
         .exact_size(52.0)
         .frame(frame)
         .show(ui, |ui| {
-            let ctx = ui.ctx().clone();
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 widgets::logo(ui, app.accent.base);
@@ -51,7 +50,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         ))
                         .clicked()
                         {
-                            app.open_image(&ctx);
+                            app.open_image();
                         }
                         ui.label(
                             RichText::new(dims)
@@ -62,7 +61,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                     }
                     None => {
                         if ui.link(t("Apri un'immagine…", "Open an image…")).clicked() {
-                            app.open_image(&ctx);
+                            app.open_image();
                         }
                     }
                 }
@@ -102,7 +101,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         } else if app.source.is_some() {
                             app.animate_still(ui.ctx(), 5.0, 30.0);
                         } else {
-                            app.open_video_dialog(ui.ctx());
+                            app.open_video_dialog();
                         }
                     } else {
                         app.view_video = false;
@@ -155,7 +154,7 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                     if let Some(c) = run {
-                        crate::commands::run(app, &ctx, c);
+                        crate::commands::run(app, c);
                     }
                     let k = ui
                         .add(

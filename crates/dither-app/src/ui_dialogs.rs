@@ -1,6 +1,7 @@
 //! Export / batch dialog, settings, palette library and the crash notice.
 
 use crate::batch::{BatchJob, FileState};
+use crate::files;
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
@@ -219,9 +220,10 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
                             .hint_text(t("Scegli un percorso…", "Choose a path…")),
                     );
                     if ui.button(t("Sfoglia…", "Browse…")).clicked() {
-                        if let Some(p) = save_dialog(app) {
-                            app.export_path = p.display().to_string();
-                        }
+                        save_dialog(app, EXPORT_BROWSE);
+                    }
+                    if let Some(p) = files::take(EXPORT_BROWSE) {
+                        app.export_path = p.display().to_string();
                     }
                 });
             });
@@ -505,27 +507,30 @@ fn kv(ui: &mut egui::Ui, k: &str, v: &str) {
     });
 }
 
-fn save_dialog(app: &App) -> Option<PathBuf> {
+const EXPORT_BROWSE: &str = "export-browse";
+
+fn save_dialog(app: &App, key: &str) {
     let (filter, ext) = (app.export_format.label(), app.export_format.ext());
-    rfd::FileDialog::new()
-        .add_filter(filter, &[ext])
-        .set_file_name(format!("{}.{ext}", app.base_name()))
-        .save_file()
+    files::Dialog::new()
+        .filter(filter, &[ext])
+        .file_name(format!("{}.{ext}", app.base_name()))
+        .save(key);
 }
 
+/// Export to the path typed in the dialog, or ask for one.
 fn do_export(app: &mut App) {
     let want_ext = app.export_format.ext();
     let path_ok = std::path::Path::new(app.export_path.trim())
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(want_ext));
-    let path = if app.export_path.trim().is_empty() || !path_ok {
-        match save_dialog(app) {
-            Some(p) => p,
-            None => return,
-        }
+    if app.export_path.trim().is_empty() || !path_ok {
+        save_dialog(app, crate::media::EXPORT);
     } else {
-        PathBuf::from(app.export_path.trim())
-    };
+        export_to(app, PathBuf::from(app.export_path.trim()));
+    }
+}
+
+pub(crate) fn export_to(app: &mut App, path: PathBuf) {
     if app.export_format.is_video() {
         let o = &app.video_opts;
         let opts = crate::video_io::ExportOptions {
@@ -623,11 +628,17 @@ fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_enabled_ui(!running, |ui| {
             ui.columns(2, |c| {
                 let (input, output) = (&mut app.batch_input, &mut app.batch_output);
-                folder_field(&mut c[0], t("Cartella di origine", "Input folder"), input);
+                folder_field(
+                    &mut c[0],
+                    t("Cartella di origine", "Input folder"),
+                    input,
+                    false,
+                );
                 folder_field(
                     &mut c[1],
                     t("Cartella di destinazione", "Output folder"),
                     output,
+                    true,
                 );
             });
             ui.horizontal(|ui| {
@@ -758,7 +769,12 @@ fn batch_progress(ui: &mut egui::Ui, accent: theme::Accent, job: &BatchJob) {
         });
 }
 
-fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
+fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>, output: bool) {
+    let key = if output {
+        "batch-output"
+    } else {
+        "batch-input"
+    };
     ui.label(label);
     ui.horizontal(|ui| {
         let mut text = dir
@@ -779,9 +795,15 @@ fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>) {
             };
         }
         if ui.button(t("Sfoglia…", "Browse…")).clicked() {
-            if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                *dir = Some(d);
+            let d = files::Dialog::new().file_name(t("Lotto", "Batch"));
+            if output {
+                d.output_folder(key);
+            } else {
+                d.folder(key);
             }
+        }
+        if let Some(d) = files::take(key) {
+            *dir = Some(d);
         }
     });
 }

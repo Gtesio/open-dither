@@ -211,7 +211,7 @@ fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context
     )
     .clicked()
     {
-        app.open_image(ctx);
+        app.open_image();
     }
     child.add_space(6.0);
     if widgets::secondary(&mut child, t("Nuova tela vuota", "New blank canvas"))

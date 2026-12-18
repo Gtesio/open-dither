@@ -2,6 +2,7 @@
 //! gradient and live preview in the middle, colour picker on the right.
 //! Edits apply to the image live; "Annulla" restores the palette it was opened with.
 
+use crate::files;
 use crate::i18n::t;
 use crate::theme;
 use crate::widgets;
@@ -418,21 +419,21 @@ fn gradient(ui: &mut egui::Ui, ed: &mut PaletteEditor, status: &mut String) {
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if widgets::secondary(ui, t("Esporta PNG 4K", "Export 4K PNG")).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PNG", &["png"])
-                    .set_file_name(format!("{}-sfumatura.png", ed.working.name))
-                    .save_file()
-                {
-                    let img = palette_edit::gradient_image(&ed.working.colors, 3840, 2160);
-                    *status = match dither_core::io::save(&img, &path) {
-                        Ok(()) => crate::trf!(
-                            "Sfumatura salvata in {}",
-                            "Gradient saved to {}",
-                            path.display()
-                        ),
-                        Err(e) => crate::trf!("Salvataggio non riuscito: {e}", "Save failed: {e}"),
-                    };
-                }
+                files::Dialog::new()
+                    .filter("PNG", &["png"])
+                    .file_name(format!("{}-sfumatura.png", ed.working.name))
+                    .save("palette-gradient");
+            }
+            if let Some(path) = files::take("palette-gradient") {
+                let img = palette_edit::gradient_image(&ed.working.colors, 3840, 2160);
+                *status = match dither_core::io::save(&img, &path) {
+                    Ok(()) => crate::trf!(
+                        "Sfumatura salvata in {}",
+                        "Gradient saved to {}",
+                        path.display()
+                    ),
+                    Err(e) => crate::trf!("Salvataggio non riuscito: {e}", "Save failed: {e}"),
+                };
             }
         });
     });
@@ -459,6 +460,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     if app.palette_editor.is_none() {
         return;
     }
+    poll_files(app);
     let mut close: Option<bool> = None; // Some(keep)
     egui::Window::new("palette-editor")
         .title_bar(false)
@@ -575,10 +577,14 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         )
                         .clicked()
                         {
-                            import(app);
+                            files::Dialog::new()
+                                .filter("Palette", crate::PALETTE_IMPORT_EXTS)
+                                .open(IMPORT);
                         }
                         if widgets::secondary(ui, t("Esporta…", "Export…")).clicked() {
-                            export(app);
+                            if let Some(ed) = &app.palette_editor {
+                                crate::palette_save_dialog(&ed.working.name, EXPORT);
+                            }
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if widgets::primary(
@@ -790,13 +796,20 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn import(app: &mut App) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("Palette", crate::PALETTE_IMPORT_EXTS)
-        .pick_file()
-    else {
-        return;
-    };
+const IMPORT: &str = "palette-editor-import";
+const EXPORT: &str = "palette-editor-export";
+
+/// Answers of this editor's file pickers.
+fn poll_files(app: &mut App) {
+    if let Some(p) = files::take(IMPORT) {
+        import(app, p);
+    }
+    if let Some(p) = files::take(EXPORT) {
+        export(app, p);
+    }
+}
+
+fn import(app: &mut App, path: std::path::PathBuf) {
     let parsed = crate::read_palette(&path).ok();
     match (parsed, app.palette_editor.as_mut()) {
         (Some(p), Some(ed)) => {
@@ -818,11 +831,8 @@ fn import(app: &mut App) {
     }
 }
 
-fn export(app: &mut App) {
+fn export(app: &mut App, path: std::path::PathBuf) {
     let Some(ed) = app.palette_editor.as_ref() else {
-        return;
-    };
-    let Some(path) = crate::palette_save_dialog(&ed.working.name) else {
         return;
     };
     app.status = match crate::write_palette(&ed.working, &path) {

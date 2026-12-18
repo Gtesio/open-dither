@@ -181,3 +181,11 @@ and redo, hold Space to see the original, Ctrl+wheel to zoom.
 ## Status
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the full feature inventory and progress.
+
+## License
+
+Dither Forge is free software under the **GNU General Public License, version 3 or later**
+(`GPL-3.0-or-later`, see `LICENSE`): you can use, study, share and modify it, and anything
+you distribute that is built from it must stay under the same licence with its source.
+It was MIT until December 2026; the move to the GPL lets the releases bundle FFmpeg
+(built with GPL components such as x264). The bundled fonts keep the SIL Open Font License.

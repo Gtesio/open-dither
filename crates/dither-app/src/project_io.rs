@@ -1,6 +1,7 @@
 //! Project files (`.dforge`) and import of presets and projects from other apps.
 
 use crate::i18n::t;
+use crate::media::{IMPORT_EXTERNAL, LOAD_PRESET, OPEN_PROJECT, SAVE_PRESET, SAVE_PROJECT};
 use crate::{logging, App};
 use dither_core::compat::{self, Imported, PRESET_EXT, PROJECT_EXT};
 use dither_core::preset::Preset;
@@ -18,21 +19,17 @@ pub struct ImportReport {
 impl App {
     /// Save image/video path, settings and timeline. Asks for a file the first time.
     pub fn save_project(&mut self, ask: bool) {
-        let path = match (&self.project_path, ask) {
-            (Some(p), false) => p.clone(),
-            _ => {
-                let mut d = rfd::FileDialog::new()
-                    .add_filter("Progetto Dither Forge", &[EXTENSION])
-                    .set_file_name(format!("{}.{EXTENSION}", self.project_name()));
-                if let Some(dir) = &self.prefs.last_open_dir {
-                    d = d.set_directory(dir);
-                }
-                match d.save_file() {
-                    Some(p) => p,
-                    None => return,
-                }
-            }
-        };
+        match (&self.project_path, ask) {
+            (Some(p), false) => self.write_project(p.clone()),
+            _ => crate::files::Dialog::new()
+                .filter("Progetto Dither Forge", &[EXTENSION])
+                .file_name(format!("{}.{EXTENSION}", self.project_name()))
+                .directory(self.prefs.last_open_dir.as_ref())
+                .save(SAVE_PROJECT),
+        }
+    }
+
+    pub fn write_project(&mut self, path: PathBuf) {
         let project = self.to_project(&path);
         self.status = match std::fs::write(&path, project.to_json()) {
             Ok(()) => {
@@ -87,14 +84,11 @@ impl App {
         }
     }
 
-    pub fn open_project_dialog(&mut self, ctx: &egui::Context) {
-        let mut d = rfd::FileDialog::new().add_filter("Progetto Dither Forge", &[EXTENSION]);
-        if let Some(dir) = &self.prefs.last_open_dir {
-            d = d.set_directory(dir);
-        }
-        if let Some(p) = d.pick_file() {
-            self.open_project(ctx, &p);
-        }
+    pub fn open_project_dialog(&mut self) {
+        crate::files::Dialog::new()
+            .filter("Progetto Dither Forge", &[EXTENSION])
+            .directory(self.prefs.last_open_dir.as_ref())
+            .open(OPEN_PROJECT);
     }
 
     pub fn open_project(&mut self, ctx: &egui::Context, path: &Path) {
@@ -173,23 +167,19 @@ impl App {
         self.request();
     }
 
-    pub fn import_external_dialog(&mut self, ctx: &egui::Context) {
-        let mut d = rfd::FileDialog::new()
-            .add_filter(
+    pub fn import_external_dialog(&mut self) {
+        crate::files::Dialog::new()
+            .filter(
                 t("Preset e progetti", "Presets and projects"),
                 &[PRESET_EXT, PROJECT_EXT, "json"],
             )
-            .add_filter("Preset", &[PRESET_EXT])
-            .add_filter(
+            .filter("Preset", &[PRESET_EXT])
+            .filter(
                 t("Progetti (archivio zip)", "Projects (zip archive)"),
                 &[PROJECT_EXT],
-            );
-        if let Some(dir) = &self.prefs.last_open_dir {
-            d = d.set_directory(dir);
-        }
-        if let Some(p) = d.pick_file() {
-            self.import_external(ctx, &p);
-        }
+            )
+            .directory(self.prefs.last_open_dir.as_ref())
+            .open(IMPORT_EXTERNAL);
     }
 
     /// Import a preset (JSON) or a zipped project with its media from another app.
@@ -356,16 +346,16 @@ fn note_text(n: &compat::Note) -> String {
 
 impl App {
     pub fn save_preset(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Preset Dither Forge", &["json"])
-            .set_file_name(format!(
+        crate::files::Dialog::new()
+            .filter("Preset Dither Forge", &["json"])
+            .file_name(format!(
                 "{}.json",
                 self.preset_name.as_deref().unwrap_or("preset")
             ))
-            .save_file()
-        else {
-            return;
-        };
+            .save(SAVE_PRESET);
+    }
+
+    pub fn write_preset(&mut self, path: PathBuf) {
         let name = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -384,12 +374,12 @@ impl App {
     }
 
     pub fn load_preset(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Preset Dither Forge", &["json"])
-            .pick_file()
-        else {
-            return;
-        };
+        crate::files::Dialog::new()
+            .filter("Preset Dither Forge", &["json"])
+            .open(LOAD_PRESET);
+    }
+
+    pub fn read_preset(&mut self, path: PathBuf) {
         let loaded = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|s| Preset::from_json(&s));

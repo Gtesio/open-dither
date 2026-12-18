@@ -1,6 +1,7 @@
 //! Effect stack and the parameter editors of each effect.
 
 use crate::catalog;
+use crate::files;
 use crate::i18n::t;
 use crate::theme::{self, Accent};
 use crate::widgets::fmt::{deg, num, pct, px, px_u};
@@ -637,18 +638,19 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
             interpolation,
         } => {
             row(ui, t("Tabella", "Table"), |ui| {
+                let key = ui.scope_id().with("lut");
                 if ui.button(t("Carica LUT…", "Load LUT…")).clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("LUT (.cube, .3dl, HALD .png)", &["cube", "3dl", "png"])
-                        .pick_file()
-                    {
-                        match dither_core::lut::load_file(&path.to_string_lossy()) {
-                            Ok(l) => {
-                                *lut = l;
-                                c = true;
-                            }
-                            Err(e) => log::warn!("LUT non caricata: {e}"),
+                    files::Dialog::new()
+                        .filter("LUT (.cube, .3dl, HALD .png)", &["cube", "3dl", "png"])
+                        .open(key);
+                }
+                if let Some(path) = files::take(key) {
+                    match dither_core::lut::load_file(&path.to_string_lossy()) {
+                        Ok(l) => {
+                            *lut = l;
+                            c = true;
                         }
+                        Err(e) => log::warn!("LUT non caricata: {e}"),
                     }
                 }
             });

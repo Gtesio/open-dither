@@ -1,6 +1,7 @@
 //! Inspector for the Light tool: generated light layers (lens flares, sky, aurora,
 //! particles, pictures) composited before or after the dither.
 
+use crate::files;
 use crate::i18n::t;
 use crate::theme::{self, Accent};
 use crate::widgets::fmt::{num, pct};
@@ -337,13 +338,14 @@ fn params(ui: &mut Ui, g: &mut Generator) {
                     .unwrap_or_else(|| "nessuna".into());
                 ui.label(RichText::new(name).color(theme::TEXT_2));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let key = ui.scope_id().with("light-image");
                     if ui.button(t("Scegli…", "Choose…")).clicked() {
-                        if let Some(p) = rfd::FileDialog::new()
-                            .add_filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
-                            .pick_file()
-                        {
-                            *path = p.to_string_lossy().into_owned();
-                        }
+                        files::Dialog::new()
+                            .filter(t("Immagini", "Images"), dither_core::io::IMAGE_EXTS)
+                            .open(key);
+                    }
+                    if let Some(p) = files::take(key) {
+                        *path = p.to_string_lossy().into_owned();
                     }
                 });
             });
