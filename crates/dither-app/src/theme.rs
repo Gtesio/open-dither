@@ -83,6 +83,37 @@ pub fn strong() -> FontFamily {
     FontFamily::Name("strong".into())
 }
 
+/// Android has no system-font lookup in egui: add the system's symbol fonts as the
+/// last fallbacks, for glyphs such as ▾ ↶ ⚙ that egui's bundled fonts lack.
+#[cfg(target_os = "android")]
+fn add_android_symbol_fonts(fonts: &mut FontDefinitions) {
+    let Ok(dir) = std::fs::read_dir("/system/fonts") else {
+        return;
+    };
+    let mut files: Vec<_> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("NotoSansSymbols") || n.starts_with("NotoSansMath"))
+        })
+        .collect();
+    files.sort();
+    for path in files {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let name = format!("system-{}", path.display());
+        fonts
+            .font_data
+            .insert(name.clone(), Arc::new(FontData::from_owned(bytes)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.clone());
+        }
+    }
+}
+
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let add = |fonts: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
@@ -106,6 +137,8 @@ pub fn install_fonts(ctx: &egui::Context) {
         include_bytes!("../assets/fonts/SpaceGrotesk_600SemiBold.ttf"),
     );
     add(&mut fonts, "jetbrains-mono", dither_core::ascii::MONO_FONT);
+    #[cfg(target_os = "android")]
+    add_android_symbol_fonts(&mut fonts);
     // Keep egui's bundled fonts as fallbacks for symbols and emoji icons.
     let fallback_prop = fonts
         .families
@@ -166,6 +199,14 @@ pub fn apply(ctx: &egui::Context, accent: Accent) {
         s.combo_width = 200.0;
         s.window_margin = egui::Margin::same(16);
         s.menu_margin = egui::Margin::same(6);
+        if cfg!(target_os = "android") {
+            // Finger-sized targets.
+            s.item_spacing = egui::vec2(8.0, 8.0);
+            s.button_padding = egui::vec2(12.0, 8.0);
+            s.interact_size.y = 36.0;
+            s.scroll = egui::style::ScrollStyle::solid();
+            s.scroll.bar_width = 8.0;
+        }
         style.interaction.selectable_labels = false;
         style.animation_time = 0.12;
 

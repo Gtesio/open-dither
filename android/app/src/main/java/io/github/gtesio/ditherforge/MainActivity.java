@@ -13,6 +13,7 @@ import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.view.WindowInsets;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -35,6 +36,8 @@ public class MainActivity extends NativeActivity {
     private boolean pendingFolder;
     /** "key\npath\npath…" once the picker has answered; read by pollPicked. */
     private String answer;
+    /** System bars and cutout, in pixels: "left,top,right,bottom". */
+    private volatile String insets = "0,0,0,0";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -45,6 +48,21 @@ public class MainActivity extends NativeActivity {
             requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
         }
         new Thread(this::cleanPicked).start();
+        // The native surface spans the whole window, under the status and navigation
+        // bars: tell Rust how much to keep clear.
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, in) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = in.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = i.left; t = i.top; r = i.right; b = i.bottom;
+            } else {
+                l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
+                r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
+            }
+            insets = l + "," + t + "," + r + "," + b;
+            return v.onApplyWindowInsets(in);
+        });
     }
 
     // --- Called from Rust ------------------------------------------------------------
@@ -89,6 +107,16 @@ public class MainActivity extends NativeActivity {
     /** Absolute path of a shared folder: "Pictures", "Movies" or "Documents". */
     public String sharedDir(String kind) {
         return Environment.getExternalStoragePublicDirectory(kind).getAbsolutePath();
+    }
+
+    /** System bars and cutout in pixels: "left,top,right,bottom". */
+    public String insets() {
+        return insets;
+    }
+
+    /** The app's cache folder, used as TMPDIR. */
+    public String cacheDir() {
+        return getCacheDir().getAbsolutePath();
     }
 
     /** Where the APK's native libraries (and the bundled ffmpeg) are unpacked. */

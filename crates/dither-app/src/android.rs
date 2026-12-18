@@ -30,6 +30,10 @@ pub fn run(app: AndroidApp) {
     if let Some(dir) = app.internal_data_path() {
         crate::logging::set_base_dir(dir);
     }
+    // std::env::temp_dir() reads TMPDIR; Android's default (/data/local/tmp) is not ours.
+    if let Some(dir) = call_string("cacheDir", "()Ljava/lang/String;", &[]) {
+        std::env::set_var("TMPDIR", dir);
+    }
     if let Some(dir) = call_string("nativeLibDir", "()Ljava/lang/String;", &[]) {
         // ffmpeg/ffprobe ship as lib*.so executables in the APK (see video_io::tool).
         std::env::set_var("DITHER_FORGE_FFMPEG", dir);
@@ -41,6 +45,16 @@ pub fn run(app: AndroidApp) {
     if let Err(e) = crate::run(options, None) {
         logcat(6, &format!("eframe: {e}"));
     }
+}
+
+/// Space taken by the system bars and display cutout, in points.
+pub fn insets(ctx: &eframe::egui::Context) -> [f32; 4] {
+    let px = call_string("insets", "()Ljava/lang/String;", &[]).unwrap_or_default();
+    let mut out = [0.0; 4];
+    for (o, v) in out.iter_mut().zip(px.split(',')) {
+        *o = v.trim().parse::<f32>().unwrap_or(0.0) / ctx.pixels_per_point();
+    }
+    out
 }
 
 /// Called every frame: collects picker answers and shows/hides the soft keyboard.

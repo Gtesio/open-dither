@@ -207,3 +207,33 @@ pub fn dialog_size(ctx: &egui::Context, want: Vec2) -> Vec2 {
     let r = ctx.content_rect();
     Vec2::new(want.x.min(r.width() - 16.0), want.y.min(r.height() - 16.0))
 }
+
+/// Empty bands where the system bars and cutout are (Android draws under them).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn safe_area(ui: &mut egui::Ui, [l, t, r, b]: [f32; 4]) {
+    let frame = egui::Frame::new().fill(theme::APP_BG);
+    if t >= 1.0 {
+        egui::Panel::top("safe-top")
+            .exact_size(t)
+            .frame(frame)
+            .show(ui, |_| {});
+    }
+    if b >= 1.0 {
+        egui::Panel::bottom("safe-bottom")
+            .exact_size(b)
+            .frame(frame)
+            .show(ui, |_| {});
+    }
+    if l >= 1.0 {
+        egui::Panel::left("safe-left")
+            .exact_size(l)
+            .frame(frame)
+            .show(ui, |_| {});
+    }
+    if r >= 1.0 {
+        egui::Panel::right("safe-right")
+            .exact_size(r)
+            .frame(frame)
+            .show(ui, |_| {});
+    }
+}

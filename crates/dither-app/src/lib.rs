@@ -99,6 +99,8 @@ impl eframe::App for App {
 
         let before = self.settings.clone();
         let tl_before = self.video.as_ref().map(|v| v.timeline.clone());
+        #[cfg(target_os = "android")]
+        ui_layout::safe_area(ui, android::insets(&ctx));
         self.form = ui_layout::Form::of(&ctx);
         ui_shell::top_bar(self, ui);
         ui_layout::panels(self, ui);
