@@ -241,6 +241,7 @@ pub fn effect_label(e: &Effect) -> &'static str {
         Effect::EpsilonGlow { .. } => "Epsilon Glow",
         Effect::NeoGlow { .. } => t("Neo Glow (scie)", "Neo Glow (trails)"),
         Effect::Tint { .. } => t("Tinta", "Tint"),
+        Effect::Lut { .. } => "LUT",
         Effect::LensCurve { .. } => t("Curva lente", "Lens curve"),
         Effect::Vignette { .. } => t("Vignettatura", "Vignette"),
         Effect::Grain { .. } => t("Grana pellicola", "Film grain"),
@@ -621,6 +622,54 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
                     });
             });
             c |= slider_f32(ui, t("Opacità", "Opacity"), opacity, 0.0..=1.0, 0.6, pct);
+        }
+        Effect::Lut {
+            lut,
+            intensity,
+            interpolation,
+        } => {
+            row(ui, t("Tabella", "Table"), |ui| {
+                if ui.button(t("Carica LUT…", "Load LUT…")).clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("LUT (.cube, .3dl, HALD .png)", &["cube", "3dl", "png"])
+                        .pick_file()
+                    {
+                        match dither_core::lut::load_file(&path.to_string_lossy()) {
+                            Ok(l) => {
+                                *lut = l;
+                                c = true;
+                            }
+                            Err(e) => log::warn!("LUT non caricata: {e}"),
+                        }
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(if lut.is_identity() {
+                    t("Nessuna LUT caricata", "No LUT loaded").to_string()
+                } else {
+                    format!("{} · {}³", lut.title, lut.size())
+                })
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+            c |= slider_f32(
+                ui,
+                t("Intensità", "Intensity"),
+                intensity,
+                0.0..=1.0,
+                1.0,
+                pct,
+            );
+            row(ui, t("Interpolazione", "Interpolation"), |ui| {
+                egui::ComboBox::from_id_salt("lut-interp")
+                    .selected_text(interpolation.label())
+                    .show_ui(ui, |ui| {
+                        for m in dither_core::Interpolation::ALL {
+                            c |= ui.selectable_value(interpolation, m, m.label()).changed();
+                        }
+                    });
+            });
         }
         Effect::LensCurve {
             strength,

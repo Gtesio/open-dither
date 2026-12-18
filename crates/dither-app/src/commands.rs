@@ -18,6 +18,7 @@ pub enum Cmd {
     LoadPreset,
     SavePreset,
     Export,
+    ExportLut,
     Batch,
     PaletteEditor,
     Settings,
@@ -120,6 +121,14 @@ pub fn all() -> Vec<Item> {
         ),
         item(Cmd::Export, file, t("Esporta…", "Export…")),
         item(
+            Cmd::ExportLut,
+            file,
+            t(
+                "Esporta mappatura colori come LUT…",
+                "Export colour mapping as LUT…",
+            ),
+        ),
+        item(
             Cmd::Batch,
             file,
             t("Elabora una cartella…", "Process a folder…"),
@@ -216,6 +225,7 @@ pub fn run(app: &mut App, ctx: &egui::Context, cmd: Cmd) {
             app.show_dialog = true;
             app.dialog_tab = DialogTab::Export;
         }
+        Cmd::ExportLut => app.export_mapping_lut(),
         Cmd::Batch => {
             app.show_dialog = true;
             app.dialog_tab = DialogTab::Batch;

@@ -6,6 +6,7 @@ dither-forge-cli — dither images from the command line (the engine of Dither F
 
 USAGE
   dither-forge-cli process <INPUT>... [options]   dither images, write results
+  dither-forge-cli export-lut -o FILE.cube [options]   palette mapping (no dithering) as a .cube LUT
   dither-forge-cli list <what> [--json]           algorithms | palettes | effects | light | metrics | params
   dither-forge-cli defaults                       default settings as JSON (what --settings / --set patch)
   dither-forge-cli show <FILE>                    settings, timeline and source of a preset or project
@@ -61,6 +62,11 @@ OPTIONS
                          effects). Default 0.
       --frames A-B|all   Render a range (inclusive) as numbered files; `all` is the whole
                          still-image animation of a project.
+      --lut FILE         Colour-grade with a LUT (.cube, .3dl or HALD .png) before dithering.
+                         Repeatable; each is added as an effect layer. A `Lut` effect in
+                         --settings may also use a path string: {\"type\":\"Lut\",\"lut\":\"look.cube\",
+                         \"intensity\":1,\"interpolation\":\"Tetrahedral\"}.
+      --lut-intensity N  Blend of every --lut with the original, 0..1 (default 1).
       --json             Print a machine-readable report on stdout instead of text lines.
   -q, --quiet            No progress lines or notes (errors still go to stderr).
 
@@ -74,6 +80,7 @@ pub fn show(topic: Option<&str>) -> crate::Res<()> {
         None => print!("{}", overview()),
         Some("process") => print!("{PROCESS}"),
         Some("list") => println!("dither-forge-cli list <algorithms|palettes|effects|light|metrics|params> [--json]\n\nWith --json each entry is {{\"name\", \"value\"}}; for algorithms, effects and light `value` is JSON you can put in --settings (effects: an element of the `effects` array; light layers: of `light.layers`). `params` lists every numeric setting by JSON pointer with its default, usable with --set and as keyframe paths."),
+        Some("export-lut") => println!("dither-forge-cli export-lut -o FILE.cube [--size N] [settings options]\n\nSaves the colour mapping of the settings (palette, colour metric, colour mapping; no dithering) as a 3D .cube LUT, for DaVinci, Photoshop, OBS or Godot shaders. Takes the same --preset, --settings, --palette and --set options as `process`. --size is the grid size, 2..=129 (default 33)."),
         Some("defaults") => println!("dither-forge-cli defaults\n\nPrints the default settings as JSON. Every key can be overridden with --settings or --set."),
         Some("show") => println!("dither-forge-cli show <FILE>\n\nPrints the settings, timeline, still-image animation and source path a preset or project resolves to."),
         Some(other) => return crate::usage(format!("no help for «{other}»")),

@@ -7,6 +7,7 @@ mod args;
 mod config;
 mod help;
 mod list;
+mod lut;
 mod process;
 
 use std::process::ExitCode;
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
             Ok(true)
         }
         Some("process") => process::run(&args[1..]),
+        Some("export-lut") => lut::run(&args[1..]).map(|()| true),
         Some("list") => list::run(&args[1..]).map(|()| true),
         Some("defaults") => list::defaults(&args[1..]).map(|()| true),
         Some("show") => list::show(&args[1..]).map(|()| true),

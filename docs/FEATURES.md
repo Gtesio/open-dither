@@ -70,6 +70,7 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Tint with blend modes (normal, multiply, screen, overlay, soft light, add, colour) | ✅ |
 | Lens curve (barrel/pincushion, one axis or both, centre, zoom), vignette, film grain with grain size | ✅ |
 | Per-channel RGB shift with angle | ✅ |
+| LUT colour grading before the dither: import `.cube`, `.3dl`, HALD `.png`; intensity; trilinear or tetrahedral; saved in presets/projects. File → export the palette mapping as `.cube` | ✅ |
 | JPEG glitch modes: block shift, channel swap, scanline offset, block scramble, interlace corruption | ✅ |
 | Subtexture (lines, dots, grid, diagonal, crosshatch, noise) and photocopy look | ✅ |
 | Presets save/load (JSON, versioned, restores disabled effects) | ✅ |

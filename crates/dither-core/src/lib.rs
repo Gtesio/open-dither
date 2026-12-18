@@ -19,6 +19,7 @@ pub mod image;
 #[cfg(feature = "io")]
 pub mod io;
 pub mod light;
+pub mod lut;
 mod noise;
 pub mod palette;
 pub mod palette_edit;
@@ -38,6 +39,7 @@ pub use color::ColorMetric;
 pub use dither::Algorithm;
 pub use effects::{Effect, Layer, Stage};
 pub use light::LightSettings;
+pub use lut::{Interpolation, Lut};
 pub use palette::{Palette, Rgb};
 pub use remap::Remap;
 pub use shapes::ShapeSettings;

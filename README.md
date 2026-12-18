@@ -57,6 +57,8 @@ dither-forge-cli process photo.png -a "bayer 8x8" --palette amber -o out.png
 dither-forge-cli process photos/ --preset look.dforge -o dithered/        # a whole folder
 dither-forge-cli process in.jpg --settings '{"mode":"Ascii"}' -f txt -o art.txt
 dither-forge-cli process --preset anim.dforge --frames all -o frames/     # animated project
+dither-forge-cli process in.png --lut look.cube --lut-intensity 0.8 -o out.png   # LUT grade
+dither-forge-cli export-lut --palette amber -o amber.cube      # palette mapping as a LUT
 dither-forge-cli list algorithms --json      # also: palettes, effects, light, metrics, params
 dither-forge-cli defaults                    # the settings JSON that --settings / --set patch
 ```

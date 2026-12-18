@@ -5,11 +5,13 @@ use crate::config::{self, Loaded, Overrides};
 use crate::{usage, Failure, Res};
 use dither_core::export::{svg_of, SvgColors};
 use dither_core::io;
-use dither_core::{ascii_art, Settings};
+use dither_core::{ascii_art, Effect, Interpolation, Layer, Settings};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-const VALUED: &[&str] = &[
+pub const VALUED: &[&str] = &[
+    "lut",
+    "lut-intensity",
     "output",
     "preset",
     "settings",
@@ -22,7 +24,7 @@ const VALUED: &[&str] = &[
     "frame",
     "frames",
 ];
-const ALIASES: &[(&str, &str)] = &[
+pub const ALIASES: &[(&str, &str)] = &[
     ("-o", "output"),
     ("-p", "preset"),
     ("-s", "settings"),
@@ -59,15 +61,13 @@ impl Format {
     }
 }
 
-/// Runs the command; `Ok(false)` when some file failed.
-pub fn run(raw: &[String]) -> Res<bool> {
-    let args = Args::parse(raw, VALUED, &["json", "quiet"], ALIASES)?;
+/// Settings from `--preset`, `--settings`, the shortcut options, `--set` and `--lut`.
+pub fn build_settings(args: &Args) -> Res<(Loaded, Settings)> {
     let loaded = match args.value("preset") {
         Some(p) => config::load(Path::new(p))?,
         None => Loaded::default(),
     };
-    let quiet = args.flag("quiet");
-    if !quiet {
+    if !args.flag("quiet") {
         for n in &loaded.notes {
             eprintln!("note: {n}");
         }
@@ -77,7 +77,7 @@ pub fn run(raw: &[String]) -> Res<bool> {
         .into_iter()
         .map(config::read_patch)
         .collect::<Res<Vec<_>>>()?;
-    let settings = config::apply(
+    let mut settings = config::apply(
         &loaded.settings,
         Overrides {
             patches,
@@ -88,6 +88,32 @@ pub fn run(raw: &[String]) -> Res<bool> {
             sets: args.values("set"),
         },
     )?;
+
+    let intensity = match args.value("lut-intensity") {
+        Some(v) => v
+            .parse::<f32>()
+            .ok()
+            .filter(|v| (0.0..=1.0).contains(v))
+            .ok_or_else(|| Failure::Usage(format!("--lut-intensity must be 0..1, got «{v}»")))?,
+        None => 1.0,
+    };
+    for path in args.values("lut") {
+        let lut =
+            dither_core::lut::load_file(path).map_err(|e| Failure::Usage(format!("--lut: {e}")))?;
+        settings.effects.push(Layer::new(Effect::Lut {
+            lut,
+            intensity,
+            interpolation: Interpolation::default(),
+        }));
+    }
+    Ok((loaded, settings))
+}
+
+/// Runs the command; `Ok(false)` when some file failed.
+pub fn run(raw: &[String]) -> Res<bool> {
+    let args = Args::parse(raw, VALUED, &["json", "quiet"], ALIASES)?;
+    let (loaded, settings) = build_settings(&args)?;
+    let quiet = args.flag("quiet");
 
     let inputs = inputs(&args.positional, &loaded)?;
     let frames = frames(&args, &loaded)?;
