@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
@@ -66,6 +67,22 @@ public class MainActivity extends NativeActivity {
             insets = l + "," + t + "," + r + "," + b;
             return v.onApplyWindowInsets(in);
         });
+    }
+
+    /**
+     * The Rust event loop never returns and cannot start twice in a process, while
+     * NativeActivity.onDestroy waits for it: the app would hang. End the process, and
+     * start again if Android only wanted to recreate the activity. That happens for the
+     * changes a manifest cannot declare, such as new system colours from the wallpaper.
+     */
+    @Override
+    protected void onDestroy() {
+        if (isChangingConfigurations()) {
+            Log.i(TAG, "recreated: restarting");
+            startActivity(new Intent(this, RestartActivity.class));
+        }
+        Process.killProcess(Process.myPid());
+        super.onDestroy();
     }
 
     // --- Called from Rust ------------------------------------------------------------

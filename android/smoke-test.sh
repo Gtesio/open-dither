@@ -30,6 +30,7 @@ adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
 adb shell am force-stop com.google.android.apps.nexuslauncher
 adb install -r "$APK" || exit 1
+sleep 20 # let the system settle after boot
 adb logcat -c
 adb shell settings put system accelerometer_rotation 0
 adb shell am start -W -n $PKG/.MainActivity
@@ -70,12 +71,18 @@ focused phone-back
 adb shell am force-stop $PKG
 adb shell wm size 1600x2560
 adb shell wm density 320
+sleep 10
 adb shell am start -W -n $PKG/.MainActivity
 shot tablet-upright 20
 focused tablet-upright
 adb emu rotate
 shot tablet-landscape 8
 focused tablet-landscape
+# A change no manifest can declare makes Android recreate the activity: the app must come back.
+adb shell cmd overlay enable com.android.internal.display.cutout.emulation.tall
+shot recreated 15
+focused recreated
+adb logcat -d -s DitherForge:V | grep -c "recreated: restarting"
 adb shell pidof $PKG && echo "SMOKE: running" || { echo "SMOKE: not running"; FAILED=1; }
 adb logcat -d -s DitherForge:V AndroidRuntime:E libc:F DEBUG:F | tail -n 200
 [ $FAILED = 0 ] || why
