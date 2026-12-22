@@ -60,6 +60,7 @@ sleep 3
 for i in 1 2 3 4 5 6 7 8; do
   adb shell dumpsys input_method | grep -q "mInputShown=true" || { echo "SMOKE: keyboard closed by itself"; FAILED=1; }
 done
+adb shell dumpsys input_method | grep -i "inputshown" | head -5
 shot phone-low-field 1
 for i in 1 2 3 4 5; do adb shell input keyevent 4; sleep 1; done
 shot phone-after-back 2

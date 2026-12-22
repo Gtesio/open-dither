@@ -10,6 +10,9 @@ use eframe::egui::{self, Id};
 struct State {
     /// What the field asked for when it was last visible.
     ime: Option<egui::output::IMEOutput>,
+    /// The field, and when it last had the focus.
+    field: Option<Id>,
+    seen: f64,
     bottom: f32,
     /// When the keyboard last changed size.
     moved: f64,
@@ -17,6 +20,8 @@ struct State {
 
 /// How long after that the field is kept in view (then the user can scroll away).
 const FOLLOW: f64 = 0.6;
+/// Between a field and the next one there is a moment without focus: stay open.
+const GAP: f64 = 0.15;
 
 fn id() -> Id {
     Id::unique("soft-keyboard")
@@ -34,28 +39,31 @@ pub fn end_frame(ctx: &egui::Context) {
     }
     let mut s: State = ctx.data(|d| d.get_temp(id())).unwrap_or_default();
     let shown = ctx.output(|o| o.ime);
-    s.ime = if ctx.text_edit_focused() {
-        shown.or(s.ime)
-    } else {
-        None
-    };
+    let (bottom, now) = ctx.input(|i| (i.safe_area_insets().0.bottom, i.time));
+    let field = ctx
+        .memory(|m| m.focused())
+        .filter(|_| ctx.text_edit_focused());
+    // Back hides the keyboard without leaving the field: a tap brings it back.
+    #[cfg(target_os = "android")]
+    if field.is_some() && (field != s.field || ctx.input(|i| i.pointer.any_click())) {
+        crate::android::show_keyboard();
+    }
+    if field.is_some() {
+        s.seen = now;
+    }
+    s.field = field;
+    s.ime = shown.or(s.ime).filter(|_| now - s.seen < GAP);
     if shown.is_none() {
         ctx.output_mut(|o| o.ime = s.ime);
     }
-    let (bottom, now) = ctx.input(|i| (i.safe_area_insets().0.bottom, i.time));
     if bottom != s.bottom {
         s.bottom = bottom;
         s.moved = now;
     }
-    if s.ime.is_some() && now - s.moved < FOLLOW {
+    if s.ime.is_some() && (field.is_none() || now - s.moved < FOLLOW) {
         ctx.request_repaint();
     }
     ctx.data_mut(|d| d.insert_temp(id(), s));
-    // Back hides the keyboard without leaving the field: a tap brings it back.
-    #[cfg(target_os = "android")]
-    if s.ime.is_some() && ctx.input(|i| i.pointer.any_click()) {
-        crate::android::show_keyboard();
-    }
 }
 
 /// At the end of a scroll area's contents: bring the field being edited into view when
