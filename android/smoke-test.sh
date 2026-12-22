@@ -13,11 +13,17 @@ shot() {
 FAILED=0
 # The app must own the screen: a system dialog over it would swallow every tap.
 focused() {
-  if adb shell dumpsys window | grep mCurrentFocus | grep -q "$PKG/"; then
+  if adb shell dumpsys activity activities | grep -i topResumedActivity | grep -q "$PKG/"; then
     echo "SMOKE: $1 in front"
   else
-    echo "SMOKE: $1 NOT in front"; adb shell dumpsys window | grep mCurrentFocus; FAILED=1
+    echo "SMOKE: $1 NOT in front"; FAILED=1
   fi
+}
+# Why the app stopped, if it did: crash or "not responding", with our thread's stack.
+why() {
+  adb logcat -d -b all | grep -E "ANR in|Input dispatching|FATAL|Fatal signal|Reason:|panic|Force finishing" | tail -n 20
+  adb root; adb wait-for-device; sleep 2
+  adb shell "cat /data/anr/anr_* 2>/dev/null" | grep -A3000 "Cmd line: $PKG" | head -n 700
 }
 # The emulator's launcher often stops responding while it boots: keep its dialog away.
 adb shell settings put global hide_error_dialogs 1
@@ -45,7 +51,6 @@ shot phone-keyboard 4
 focused phone-keyboard
 for i in 1 2 3 4 5; do adb shell input keyevent 4; sleep 1; done
 shot phone-after-back 2
-adb shell dumpsys window | grep mCurrentFocus
 adb shell pidof $PKG && echo "SMOKE: alive after Back" || { echo "SMOKE: gone after Back"; FAILED=1; }
 adb shell am start -W -n $PKG/.MainActivity
 shot phone-returned 5
@@ -73,4 +78,5 @@ shot tablet-landscape 8
 focused tablet-landscape
 adb shell pidof $PKG && echo "SMOKE: running" || { echo "SMOKE: not running"; FAILED=1; }
 adb logcat -d -s DitherForge:V AndroidRuntime:E libc:F DEBUG:F | tail -n 200
+[ $FAILED = 0 ] || why
 exit $FAILED
