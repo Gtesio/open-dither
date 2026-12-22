@@ -152,9 +152,12 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .max_height(ui.available_height() - if foot { 76.0 } else { 0.0 })
-                .show(ui, |ui| match app.dialog_tab {
-                    DialogTab::Export => export_tab(app, ui),
-                    DialogTab::Batch => batch_tab(app, ui, ctx),
+                .show(ui, |ui| {
+                    match app.dialog_tab {
+                        DialogTab::Export => export_tab(app, ui),
+                        DialogTab::Batch => batch_tab(app, ui, ctx),
+                    }
+                    crate::keyboard::reveal(ui);
                 });
             if foot {
                 widgets::separator(ui);
@@ -1008,6 +1011,24 @@ fn settings(app: &mut App, ctx: &egui::Context) {
             app.set_accent(ctx, c);
         }
         ui.add_space(12.0);
+        ui.label(RichText::new(t("Lavoro", "Work")).family(theme::strong()));
+        if ui
+            .checkbox(
+                &mut app.prefs.reopen_last,
+                t(
+                    "All'avvio riprendi l'ultimo lavoro",
+                    "Pick up the last work at start",
+                ),
+            )
+            .on_hover_text(t(
+                "Il lavoro si salva da solo dopo ogni modifica, senza toccare i file di progetto.",
+                "Work is saved on its own after each change, without touching project files.",
+            ))
+            .changed()
+        {
+            app.prefs.save();
+        }
+        ui.add_space(12.0);
         ui.label(RichText::new("Video").family(theme::strong()));
         let ok = *app.ffmpeg_ok.get_or_insert_with(crate::video_io::available);
         ui.horizontal_wrapped(|ui| {
@@ -1152,6 +1173,7 @@ fn settings(app: &mut App, ctx: &egui::Context) {
             .small()
             .color(theme::TEXT_MUTED),
         );
+        crate::keyboard::reveal(ui);
     });
     if !open {
         app.show_settings = false;

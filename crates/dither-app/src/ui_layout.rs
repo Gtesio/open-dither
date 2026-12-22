@@ -16,7 +16,8 @@ pub enum Form {
 
 impl Form {
     pub fn of(ctx: &egui::Context) -> Self {
-        let size = ctx.content_rect().size();
+        // The whole window: the keyboard must not change the layout while typing.
+        let size = ctx.viewport_rect().size();
         let w = size.x;
         if size.y < 480.0 {
             // A phone on its side: wide, but with no height for the desktop panels.
@@ -67,28 +68,17 @@ pub fn safe_area(ui: &mut egui::Ui) {
     let m = ui.ctx().input(|i| i.safe_area_insets()).0;
     let (l, t, r, b) = (m.left, m.top, m.right, m.bottom);
     let frame = egui::Frame::new().fill(theme::PANEL);
-    if t >= 1.0 {
-        egui::Panel::top("safe-top")
-            .exact_size(t)
-            .frame(frame)
-            .show(ui, |_| {});
-    }
-    if b >= 1.0 {
-        egui::Panel::bottom("safe-bottom")
-            .exact_size(b)
-            .frame(frame)
-            .show(ui, |_| {});
-    }
-    if l >= 1.0 {
-        egui::Panel::left("safe-left")
-            .exact_size(l)
-            .frame(frame)
-            .show(ui, |_| {});
-    }
-    if r >= 1.0 {
-        egui::Panel::right("safe-right")
-            .exact_size(r)
-            .frame(frame)
-            .show(ui, |_| {});
-    }
+    // Each has its own id scope, so that one coming or going (the keyboard) leaves the ids
+    // of everything after it alone: a field would lose the focus.
+    let mut band = |size: f32, panel: egui::Panel| {
+        if size >= 1.0 {
+            panel.exact_size(size).frame(frame).show(ui, |_| {});
+        } else {
+            ui.skip_ahead_auto_ids(1);
+        }
+    };
+    band(t, egui::Panel::top("safe-top"));
+    band(b, egui::Panel::bottom("safe-bottom"));
+    band(l, egui::Panel::left("safe-left"));
+    band(r, egui::Panel::right("safe-right"));
 }

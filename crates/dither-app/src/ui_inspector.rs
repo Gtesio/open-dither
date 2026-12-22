@@ -43,6 +43,7 @@ pub fn contents(app: &mut App, ui: &mut egui::Ui) {
             palette(app, ui);
             adjustments(app, ui);
             effects(app, ui);
+            crate::keyboard::reveal(ui);
         });
 }
 
@@ -61,24 +62,27 @@ pub fn part(app: &mut App, ui: &mut egui::Ui, part: Part) {
     egui::ScrollArea::vertical()
         .id_salt(part as u8)
         .auto_shrink(false)
-        .show(ui, |ui| match part {
-            Part::Tool => {
-                tool_tabs(app, ui);
-                widgets::flat_section(&ctx, Some("sec-alg"));
-                tool_sections(app, ui);
+        .show(ui, |ui| {
+            match part {
+                Part::Tool => {
+                    tool_tabs(app, ui);
+                    widgets::flat_section(&ctx, Some("sec-alg"));
+                    tool_sections(app, ui);
+                }
+                Part::Palette => {
+                    widgets::flat_section(&ctx, Some("sec-pal"));
+                    palette(app, ui);
+                }
+                Part::Adjust => {
+                    widgets::flat_section(&ctx, Some("sec-adj"));
+                    adjustments(app, ui);
+                }
+                Part::Effects => {
+                    widgets::flat_section(&ctx, Some("sec-fx"));
+                    effects(app, ui);
+                }
             }
-            Part::Palette => {
-                widgets::flat_section(&ctx, Some("sec-pal"));
-                palette(app, ui);
-            }
-            Part::Adjust => {
-                widgets::flat_section(&ctx, Some("sec-adj"));
-                adjustments(app, ui);
-            }
-            Part::Effects => {
-                widgets::flat_section(&ctx, Some("sec-fx"));
-                effects(app, ui);
-            }
+            crate::keyboard::reveal(ui);
         });
     widgets::flat_section(&ctx, None);
 }

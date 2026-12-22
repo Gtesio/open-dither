@@ -2,24 +2,29 @@
 //! is `MainActivity` in `android/` (a `NativeActivity`); we call its methods over JNI.
 //!
 //! Files: opening goes through the system picker; the activity copies what was
-//! picked into the app cache and answers with real paths, so the rest of the app
+//! picked into the app's private storage and answers with real paths, so the rest of the app
 //! keeps working on paths. Saving needs no picker: files go to the shared folders
 //! (Pictures, Movies or Documents, under «Dither Forge»), which Android 11+ lets an
 //! app write without permissions (Android 8–10 ask for storage access at start).
 
 use crate::files::{self, Dialog, Key, Kind};
 use android_activity::AndroidApp;
+use eframe::UserEvent;
 use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use std::ffi::{c_char, c_int, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::platform::android::EventLoopBuilderExtAndroid as _;
+use winit::window::WindowId;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 /// A picker is open: poll the activity for its answer.
 static WAITING: AtomicBool = AtomicBool::new(false);
-static KEYBOARD: AtomicBool = AtomicBool::new(false);
 
 /// Folder name inside the shared Pictures/Movies/Documents folders.
 const FOLDER: &str = "Dither Forge";
@@ -44,8 +49,78 @@ pub fn run(app: AndroidApp) {
         android_app: Some(app),
         ..Default::default()
     };
-    if let Err(e) = crate::run(options, None) {
-        logcat(6, &format!("eframe: {e}"));
+    match crate::run(options, None) {
+        Ok(()) => logcat(5, "the event loop ended"),
+        Err(e) => logcat(6, &format!("eframe: {e}")),
+    }
+}
+
+/// `eframe::run_native`, but window events that come before the window are dropped: eframe
+/// takes them as a sign that the app is closing and ends. winit sends one when the device
+/// configuration changes while the app starts.
+pub fn run_native(
+    name: &str,
+    mut options: eframe::NativeOptions,
+    creator: eframe::AppCreator<'_>,
+) -> eframe::Result {
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    if let Some(app) = options.android_app.take() {
+        builder.with_android_app(app);
+    }
+    let event_loop = builder.build()?;
+    let mut app = AfterWindow {
+        app: eframe::create_native(name, options, creator, &event_loop),
+        window: false,
+    };
+    Ok(event_loop.run_app(&mut app)?)
+}
+
+struct AfterWindow<'a> {
+    app: eframe::EframeWinitApplication<'a>,
+    /// The first window has been created.
+    window: bool,
+}
+
+impl ApplicationHandler<UserEvent> for AfterWindow<'_> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        self.window = true;
+        self.app.resumed(el);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.window {
+            self.app.window_event(el, id, event);
+        } else {
+            logcat(4, &format!("before the window, ignored: {event:?}"));
+        }
+    }
+
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
+        self.app.new_events(el, cause);
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
+        self.app.user_event(el, event);
+    }
+
+    fn device_event(&mut self, el: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.app.device_event(el, id, event);
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.app.about_to_wait(el);
+    }
+
+    fn suspended(&mut self, el: &ActiveEventLoop) {
+        self.app.suspended(el);
+    }
+
+    fn exiting(&mut self, el: &ActiveEventLoop) {
+        self.app.exiting(el);
+    }
+
+    fn memory_warning(&mut self, el: &ActiveEventLoop) {
+        self.app.memory_warning(el);
     }
 }
 
@@ -60,7 +135,7 @@ pub fn insets(ctx: &eframe::egui::Context) -> [f32; 4] {
     out
 }
 
-/// Called every frame: collects picker answers and shows/hides the soft keyboard.
+/// Called every frame: collects picker answers.
 pub fn tick(ctx: &eframe::egui::Context) {
     if WAITING.load(Ordering::Relaxed) {
         if let Some(answer) = call_string("pollPicked", "()Ljava/lang/String;", &[]) {
@@ -74,17 +149,12 @@ pub fn tick(ctx: &eframe::egui::Context) {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
     }
-    let want = ctx.output(|o| o.ime.is_some());
-    // Back hides the keyboard without leaving the field: a tap brings it back.
-    let again = want && ctx.input(|i| i.pointer.any_click());
-    if KEYBOARD.swap(want, Ordering::Relaxed) != want || again {
-        if let Some(app) = APP.get() {
-            if want {
-                app.show_soft_input(true);
-            } else {
-                app.hide_soft_input(false);
-            }
-        }
+}
+
+/// Show the soft keyboard again (egui opens and closes it with the field's focus).
+pub fn show_keyboard() {
+    if let Some(app) = APP.get() {
+        app.show_soft_input(true);
     }
 }
 

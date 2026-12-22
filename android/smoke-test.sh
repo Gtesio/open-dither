@@ -22,6 +22,7 @@ focused() {
 # Why the app stopped, if it did: crash or "not responding", with our thread's stack.
 why() {
   adb logcat -d -b all | grep -E "ANR in|Input dispatching|FATAL|Fatal signal|Reason:|panic|Force finishing" | tail -n 20
+  adb logcat -d -b main,crash,system | grep -iE "ditherforge|DitherForge|wgpu|vulkan" | tail -n 150
   adb logcat -d -b events | grep "$PKG" | tail -n 40
   adb root; adb wait-for-device; sleep 2
   adb shell "cat /data/anr/anr_* 2>/dev/null" | grep -A3000 "Cmd line: $PKG" | head -n 700
@@ -51,12 +52,34 @@ sleep 2
 tap 1000 1543
 shot phone-keyboard 4
 focused phone-keyboard
+# A field that the keyboard covers: it must stay open, with the field scrolled into view.
+adb shell input keyevent 4
+sleep 2
+tap 960 2095
+sleep 3
+for i in 1 2 3 4 5 6 7 8; do
+  adb shell dumpsys input_method | grep -q "mInputShown=true" || { echo "SMOKE: keyboard closed by itself"; FAILED=1; }
+done
+adb shell dumpsys input_method | grep -i "inputshown" | head -5
+shot phone-low-field 1
 for i in 1 2 3 4 5; do adb shell input keyevent 4; sleep 1; done
 shot phone-after-back 2
 adb shell pidof $PKG && echo "SMOKE: alive after Back" || { echo "SMOKE: gone after Back"; FAILED=1; }
 adb shell am start -W -n $PKG/.MainActivity
 shot phone-returned 5
 focused phone-returned
+# The work must survive the system ending the app.
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity
+shot phone-restored 10
+focused phone-restored
+# The device configuration changes while the app starts: it must not close by itself.
+for i in 1 2 3 4 5 6; do
+  adb shell "am force-stop $PKG; am start -n $PKG/.MainActivity; for s in 1.1 1.0 1.1 1.0 1.1 1.0; do sleep 0.1; settings put system font_scale \$s; done"
+  sleep 6
+  focused "changed at start $i"
+done
+adb logcat -d -s DitherForge:V | grep "before the window" | tail -n 5
 # Phone rotated while running (the window must follow the new size).
 adb shell settings put system accelerometer_rotation 1
 adb emu rotate
@@ -80,9 +103,13 @@ adb emu rotate
 shot tablet-landscape 8
 focused tablet-landscape
 # A change no manifest can declare makes Android recreate the activity: the app must come back.
-adb shell cmd overlay enable com.android.internal.display.cutout.emulation.tall
-shot recreated 15
-focused recreated
+# Several times, as it depends on timing.
+OVERLAY=com.android.internal.display.cutout.emulation.tall
+for i in 1 2 3; do
+  adb shell cmd overlay enable $OVERLAY; sleep 8; focused "recreated $i.1"
+  adb shell cmd overlay disable $OVERLAY; sleep 8; focused "recreated $i.2"
+done
+shot recreated 5
 adb logcat -d -s DitherForge:V | grep -c "recreated: restarting"
 adb shell pidof $PKG && echo "SMOKE: running" || { echo "SMOKE: not running"; FAILED=1; }
 adb logcat -d -s DitherForge:V AndroidRuntime:E libc:F DEBUG:F | tail -n 200

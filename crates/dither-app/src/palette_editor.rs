@@ -572,6 +572,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                             ui.add_space(8.0);
                             library_list(app, ui);
                         });
+                        crate::keyboard::reveal(ui);
                     });
             }
             widgets::separator(ui);

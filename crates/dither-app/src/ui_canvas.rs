@@ -35,6 +35,9 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
 
         let Some(src) = &app.source else {
             empty_state(app, ui, area, &ctx);
+            if app.form == crate::ui_layout::Form::Narrow {
+                toast(app, ui, area);
+            }
             return;
         };
         let full = Vec2::new(src.full.width() as f32, src.full.height() as f32);
@@ -388,8 +391,8 @@ fn phone_overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
 fn toast(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     let now = ui.input(|i| i.time);
     if app.toast.text != app.status {
-        // Nothing to say when the app starts.
-        let first = app.toast.text.is_empty();
+        // Nothing to say when the app starts empty.
+        let first = app.status == t("Pronto", "Ready");
         app.toast.text.clone_from(&app.status);
         if !first {
             let read = 2.0 + app.status.chars().count() as f64 * 0.04;

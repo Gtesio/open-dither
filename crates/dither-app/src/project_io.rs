@@ -56,13 +56,26 @@ impl App {
             .unwrap_or_else(|| "progetto".into())
     }
 
-    fn to_project(&self, path: &Path) -> Project {
+    /// The open image or video (known before a video shows its first frame).
+    pub fn media_path(&self) -> Option<&Path> {
+        let source = self.source.as_ref().map(|s| s.path.as_path());
+        source.or(self.video.as_ref().map(|v| v.path.as_path()))
+    }
+
+    pub fn still_animation(&self) -> Option<StillAnimation> {
+        let v = self.video.as_ref().filter(|v| v.still.is_some())?;
+        Some(StillAnimation {
+            duration: v.info.duration,
+            fps: v.info.fps,
+        })
+    }
+
+    pub fn to_project(&self, path: &Path) -> Project {
         let dir = path.parent().unwrap_or(Path::new(""));
-        let source = self.source.as_ref().map(|s| {
+        let source = self.media_path().map(|p| {
             // Relative when the media sits next to the project, so the pair can be moved.
-            s.path
-                .strip_prefix(dir)
-                .unwrap_or(&s.path)
+            p.strip_prefix(dir)
+                .unwrap_or(p)
                 .to_string_lossy()
                 .into_owned()
         });
@@ -76,10 +89,7 @@ impl App {
             },
             settings: self.settings.clone(),
             timeline: video.map(|v| v.timeline.clone()).unwrap_or_default(),
-            still_animation: video.filter(|v| v.still.is_some()).map(|v| StillAnimation {
-                duration: v.info.duration,
-                fps: v.info.fps,
-            }),
+            still_animation: self.still_animation(),
             ..Default::default()
         }
     }
@@ -107,7 +117,28 @@ impl App {
             }
         };
         log::info!("opening project {}", path.display());
-        let dir = path.parent().unwrap_or(Path::new(""));
+        let name = project.name.clone();
+        let missing = self.apply_project(ctx, project, path.parent().unwrap_or(Path::new("")));
+        self.project_path = Some(path.to_path_buf());
+        self.status = match missing {
+            Some(m) => crate::trf!(
+                "Progetto «{}» aperto, ma il file {} non si trova: aprilo di nuovo",
+                "Project «{}» opened, but the file {} can't be found: open it again",
+                name,
+                m.display()
+            ),
+            None => crate::trf!("Progetto «{}» aperto", "Project «{}» opened", name),
+        };
+    }
+
+    /// Load the media of `project` (paths relative to `dir`) with its settings and
+    /// timeline. Returns the media file if it can't be found.
+    pub fn apply_project(
+        &mut self,
+        ctx: &egui::Context,
+        project: Project,
+        dir: &Path,
+    ) -> Option<PathBuf> {
         let media = project.source.as_deref().map(|s| resolve(dir, s));
         let missing = match &media {
             Some(m) if m.is_file() || crate::parse_canvas(m).is_some() => {
@@ -123,21 +154,12 @@ impl App {
         };
         self.apply_loaded(
             ctx,
-            project.name.clone(),
+            project.name,
             project.settings,
             project.timeline,
             project.still_animation,
         );
-        self.project_path = Some(path.to_path_buf());
-        self.status = match missing {
-            Some(m) => crate::trf!(
-                "Progetto «{}» aperto, ma il file {} non si trova: aprilo di nuovo",
-                "Project «{}» opened, but the file {} can't be found: open it again",
-                project.name,
-                m.display()
-            ),
-            None => crate::trf!("Progetto «{}» aperto", "Project «{}» opened", project.name),
-        };
+        missing
     }
 
     /// Settings and timeline from a project or an import, on the media already loaded.

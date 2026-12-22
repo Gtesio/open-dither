@@ -191,6 +191,13 @@ pub fn install_fonts(ctx: &egui::Context) {
 
 pub fn apply(ctx: &egui::Context, accent: Accent) {
     ctx.set_theme(egui::ThemePreference::Dark);
+    if touch() {
+        // Not on press: the keyboard would close and move the next field from under the
+        // finger, and scrolling would end the edit.
+        ctx.options_mut(|o| {
+            o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Clicks;
+        });
+    }
     ctx.all_styles_mut(|style| {
         let body = if touch() { 14.0 } else { 13.0 };
         let small = if touch() { 12.0 } else { 11.0 };

@@ -6,12 +6,14 @@
 #[cfg(target_os = "android")]
 pub mod android;
 mod app;
+mod autosave;
 mod batch;
 mod catalog;
 mod commands;
 mod files;
 mod history;
 mod i18n;
+mod keyboard;
 mod library;
 mod logging;
 mod looks;
@@ -60,15 +62,20 @@ pub fn run(mut options: eframe::NativeOptions, initial: Option<PathBuf>) -> efra
         eprintln!("logging disabled: {e}");
     }
     options.viewport = options.viewport.with_title("Dither Forge");
-    eframe::run_native(
+    #[cfg(target_os = "android")]
+    use android::run_native;
+    #[cfg(not(target_os = "android"))]
+    use eframe::run_native;
+    run_native(
         "dither-forge",
         options,
         Box::new(move |cc| {
             theme::install_fonts(&cc.egui_ctx);
             files::init(&cc.egui_ctx);
             let mut app = App::new(&cc.egui_ctx, prefs);
-            if let Some(path) = initial {
-                app.open_path(&cc.egui_ctx, path);
+            match initial {
+                Some(path) => app.open_path(&cc.egui_ctx, path),
+                None => app.restore_session(&cc.egui_ctx),
             }
             Ok(Box::new(app))
         }),
@@ -91,6 +98,7 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         if theme::touch() {
             ui_canvas::mouse_as_finger(ctx, raw);
+            keyboard::pretend(ctx, raw);
         }
     }
 
@@ -148,6 +156,8 @@ impl eframe::App for App {
             self.request();
         }
         self.commit_history(&ctx);
+        self.autosave(&ctx);
+        keyboard::end_frame(&ctx);
         self.log_status();
     }
 }

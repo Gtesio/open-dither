@@ -740,18 +740,17 @@ fn touch_number(
     fmt: &dyn Fn(f64) -> String,
     sliding: bool,
 ) {
+    // Always made, editing or not: the ids of the rows below must not change when the
+    // edit ends, or the next number tapped loses its focus.
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let editing: Option<String> = ui.data(|d| d.get_temp(id));
     if let Some(mut text) = editing {
         let field = egui::TextEdit::singleline(&mut text)
             .id(id.with("edit"))
             .align(egui::Align2::RIGHT_CENTER)
             .font(egui::TextStyle::Monospace);
-        let r = ui
-            .scope(|ui| {
-                ui.spacing_mut().interact_size.y = 0.0;
-                ui.put(rect, field)
-            })
-            .inner;
+        inner.spacing_mut().interact_size.y = 0.0;
+        let r = inner.put(rect, field);
         if r.lost_focus() {
             if let Some(n) = parse_shown(&text, lo, hi, fmt) {
                 *v = n.clamp(lo, hi);

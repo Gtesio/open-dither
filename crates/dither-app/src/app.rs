@@ -176,6 +176,7 @@ pub struct App {
     pub prefs: Prefs,
     pub accent: Accent,
     pub history: History,
+    pub autosave: crate::autosave::Autosave,
     pub preset_name: Option<String>,
     /// Where the current project was last saved/opened (Ctrl+S writes there).
     pub project_path: Option<PathBuf>,
@@ -288,6 +289,7 @@ impl App {
             worker: Worker::spawn(ctx.clone()),
             library: Library::load(),
             history: History::new(&settings),
+            autosave: Default::default(),
             settings,
             source: None,
             quality: PreviewQuality::Medium,
