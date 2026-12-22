@@ -22,6 +22,7 @@ focused() {
 # Why the app stopped, if it did: crash or "not responding", with our thread's stack.
 why() {
   adb logcat -d -b all | grep -E "ANR in|Input dispatching|FATAL|Fatal signal|Reason:|panic|Force finishing" | tail -n 20
+  adb logcat -d -b events | grep "$PKG" | tail -n 40
   adb root; adb wait-for-device; sleep 2
   adb shell "cat /data/anr/anr_* 2>/dev/null" | grep -A3000 "Cmd line: $PKG" | head -n 700
 }

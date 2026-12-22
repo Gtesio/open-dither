@@ -10,8 +10,10 @@ public class RestartActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Android may already be bringing the old one back: do not clear the task, as
+        // destroying it would end the new process too.
         startActivity(new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
         Process.killProcess(Process.myPid());
     }
