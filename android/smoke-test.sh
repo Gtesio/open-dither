@@ -15,6 +15,23 @@ adb logcat -c
 adb shell settings put system accelerometer_rotation 0
 adb shell am start -W -n $PKG/.MainActivity
 shot phone 25
+# Phone tools on a blank canvas (positions for the 1080x2400 pixel_6): the panels, the
+# keyboard under a number field, then Back until the app leaves the screen, still alive.
+tap() { adb shell input tap "$1" "$2"; }
+tap 540 1470
+shot phone-canvas 4
+tap 270 2250
+shot phone-dither 4
+tap 630 2250
+sleep 2
+tap 1000 1543
+shot phone-keyboard 4
+for i in 1 2 3 4 5; do adb shell input keyevent 4; sleep 1; done
+shot phone-after-back 2
+adb shell dumpsys window | grep mCurrentFocus
+adb shell pidof $PKG && echo "SMOKE: alive after Back" || echo "SMOKE: gone after Back"
+adb shell am start -W -n $PKG/.MainActivity
+shot phone-returned 5
 # Phone rotated while running (the window must follow the new size).
 adb shell settings put system accelerometer_rotation 1
 adb emu rotate

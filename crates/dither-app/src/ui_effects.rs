@@ -71,7 +71,14 @@ pub fn effect_stack(
                         ui.horizontal(|ui| {
                             let handle = ui
                                 .dnd_drag_source(egui::Id::unique(("fx-drag", i)), i, |ui| {
-                                    ui.label(RichText::new("⋮⋮").color(theme::TEXT_FAINT));
+                                    if theme::touch() {
+                                        ui.add_space(6.0);
+                                    }
+                                    ui.label(
+                                        RichText::new("⋮⋮")
+                                            .size(theme::hit(13.0).min(22.0))
+                                            .color(theme::TEXT_FAINT),
+                                    );
                                 })
                                 .response;
                             handle.on_hover_cursor(egui::CursorIcon::Grab);
@@ -90,8 +97,7 @@ pub fn effect_stack(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui
-                                        .small_button("✕")
+                                    if widgets::small_button(ui, "✕")
                                         .on_hover_text(t("Rimuovi", "Remove"))
                                         .clicked()
                                     {
@@ -171,9 +177,13 @@ pub fn add_menu(
             let r = ui.add(
                 egui::TextEdit::singleline(&mut q)
                     .hint_text(t("Cerca un effetto…", "Search effects…"))
+                    .margin(egui::Margin::symmetric(
+                        8,
+                        if theme::touch() { 13 } else { 3 },
+                    ))
                     .desired_width(f32::INFINITY),
             );
-            if !r.has_focus() && q.is_empty() {
+            if !theme::touch() && !r.has_focus() && q.is_empty() {
                 r.request_focus();
             }
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -200,7 +210,10 @@ pub fn add_menu(
                                 .add(
                                     egui::Button::new(effect_label(e))
                                         .fill(egui::Color32::TRANSPARENT)
-                                        .min_size(egui::vec2(ui.available_width(), 26.0)),
+                                        .min_size(egui::vec2(
+                                            ui.available_width(),
+                                            theme::hit(26.0),
+                                        )),
                                 )
                                 .clicked()
                             {

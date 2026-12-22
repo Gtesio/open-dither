@@ -41,7 +41,7 @@ pub fn check(ui: &mut Ui, label: &str, v: &mut bool) -> bool {
 pub fn seed(ui: &mut Ui, seed: &mut u32) -> bool {
     row(ui, t("Seme casuale", "Random seed"), |ui| {
         let mut c = false;
-        if ui.small_button(t("Nuovo", "New")).clicked() {
+        if small_button(ui, t("Nuovo", "New")).clicked() {
             *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % 100_000;
             c = true;
         }
@@ -92,6 +92,15 @@ pub fn color_or_palette(ui: &mut Ui, label: &str, hex: &mut String) {
     });
 }
 
+/// A compact button; finger-sized on touch screens.
+pub fn small_button(ui: &mut Ui, text: &str) -> Response {
+    if theme::touch() {
+        ui.add(egui::Button::new(text).min_size(Vec2::splat(theme::hit(0.0))))
+    } else {
+        ui.small_button(text)
+    }
+}
+
 /// Solid accent button (the one primary action on screen).
 pub fn primary(ui: &mut Ui, accent: Accent, text: &str) -> Response {
     ui.add(
@@ -112,10 +121,74 @@ pub fn secondary(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> Response {
     )
 }
 
+/// Rounded filter button.
+pub fn chip(ui: &mut Ui, accent: Accent, on: bool, label: &str) -> Response {
+    let (h, r): (f32, u8) = if theme::touch() {
+        (36.0, 18)
+    } else {
+        (26.0, 13)
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = h.min(ui.spacing().interact_size.y);
+        ui.add(
+            egui::Button::new(RichText::new(label).size(12.5).color(if on {
+                accent.text
+            } else {
+                theme::TEXT_2
+            }))
+            .fill(if on { accent.soft } else { theme::CONTROL })
+            .stroke(Stroke::new(
+                1.0,
+                if on {
+                    accent.base
+                } else {
+                    theme::BORDER_STRONG
+                },
+            ))
+            .corner_radius(r)
+            .min_size(Vec2::new(0.0, h)),
+        )
+    })
+    .inner
+}
+
+/// A row that scrolls sideways under the finger; dragged up or down, it scrolls the
+/// panel it is in.
+pub fn strip(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    let out = egui::ScrollArea::horizontal()
+        .id_salt(id)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .auto_shrink([false, true])
+        .show(ui, |ui| ui.horizontal(add));
+    let (origin, delta, released) = ui.input(|i| {
+        let p = &i.pointer;
+        (p.press_origin(), p.delta(), p.any_released())
+    });
+    let vertical_id = ui.make_persistent_id((id, "vertical"));
+    let mut vertical: bool = ui.data(|d| d.get_temp(vertical_id)).unwrap_or(false);
+    if released {
+        if vertical {
+            fling(ui);
+        }
+        vertical = false;
+    } else if origin.is_some_and(|o| out.inner_rect.contains(o) && ui.clip_rect().contains(o)) {
+        let moved = ui.input(|i| i.pointer.latest_pos()).zip(origin);
+        let m = moved.map_or(Vec2::ZERO, |(a, b)| a - b);
+        vertical |= m.y.abs() > 8.0 && m.y.abs() > m.x.abs() * 1.5;
+        if vertical {
+            ui.scroll_with_delta_animation(
+                Vec2::new(0.0, delta.y),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(vertical_id, vertical));
+}
+
 /// Dashed "add something" button spanning the width.
 pub fn dashed(ui: &mut Ui, text: &str) -> Response {
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 32.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, theme::hit(32.0)), Sense::click());
     let col = if resp.hovered() {
         theme::TEXT
     } else {
@@ -160,6 +233,10 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         .inner_margin(egui::Margin::same(3))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
+            if theme::touch() {
+                ui.spacing_mut().interact_size.y = 38.0;
+                ui.spacing_mut().button_padding.x = 10.0;
+            }
             // Inside right-to-left parents, add the options backwards so they still read
             // left to right.
             let rtl = ui.layout().main_dir() == egui::Direction::RightToLeft;
@@ -197,7 +274,14 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 
 /// iOS-style switch.
 pub fn toggle(ui: &mut Ui, accent: Accent, on: &mut bool) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(32.0, 18.0), Sense::click());
+    let (rect, mut resp) = if theme::touch() {
+        // A bigger switch inside a finger-sized target.
+        let (hit, resp) = ui.allocate_exact_size(Vec2::new(48.0, 44.0), Sense::click());
+        let size = Vec2::new(44.0, 26.0);
+        (egui::Rect::from_center_size(hit.center(), size), resp)
+    } else {
+        ui.allocate_exact_size(Vec2::new(32.0, 18.0), Sense::click())
+    };
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -205,11 +289,12 @@ pub fn toggle(ui: &mut Ui, accent: Accent, on: &mut bool) -> Response {
     let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
     let track = lerp_color(Color32::from_rgb(0x3A, 0x3A, 0x44), accent.base, t);
     let p = ui.painter();
-    p.rect_filled(rect, 9.0, track);
-    let x = egui::lerp(rect.left() + 9.0..=rect.right() - 9.0, t);
+    let r = rect.height() / 2.0;
+    p.rect_filled(rect, r, track);
+    let x = egui::lerp(rect.left() + r..=rect.right() - r, t);
     p.circle_filled(
         egui::pos2(x, rect.center().y),
-        7.0,
+        r - 2.0,
         Color32::from_rgb(0xF4, 0xF2, 0xF8),
     );
     resp
@@ -325,6 +410,9 @@ fn param_row(
     integer: bool,
     fmt: &dyn Fn(f64) -> String,
 ) -> bool {
+    if theme::touch() {
+        return touch_param_row(ui, label, v, lo, hi, default, integer, fmt);
+    }
     let before = *v;
     let w = ui.available_width();
     let h = 28.0;
@@ -483,6 +571,264 @@ fn param_row(
     changed
 }
 
+/// What a finger that went down on a slider is doing.
+#[derive(Clone, Copy)]
+enum Finger {
+    /// Moving the value; the unrounded, unsnapped position.
+    Slide(f64),
+    /// Scrolling the panel: the slider only happened to be under the finger.
+    Scroll,
+}
+
+/// The parameter row for fingers: name and number above, a full-width slider below.
+/// The value follows the finger from where it is (no jump to the touched point), a tap
+/// beside the handle moves one step, a double tap on the handle resets. A vertical drag
+/// scrolls the panel instead of changing the value.
+#[allow(clippy::too_many_arguments)]
+fn touch_param_row(
+    ui: &mut Ui,
+    label: &str,
+    v: &mut f64,
+    lo: f64,
+    hi: f64,
+    default: f64,
+    integer: bool,
+    fmt: &dyn Fn(f64) -> String,
+) -> bool {
+    const TOP: f32 = 30.0;
+    const HEIGHT: f32 = 62.0;
+    const NUM_W: f32 = 76.0;
+    let before = *v;
+    let span = (hi - lo).max(f64::EPSILON);
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), HEIGHT), Sense::hover());
+    let id = ui.auto_id_with(("param", label));
+    let resp = ui.interact(row, id, Sense::click_and_drag());
+    let rail = egui::Rect::from_center_size(
+        egui::pos2(row.center().x, row.top() + TOP + (HEIGHT - TOP) / 2.0),
+        Vec2::new(row.width() - 22.0, 6.0),
+    );
+    let to_x = |val: f64| rail.left() + ((val - lo) / span).clamp(0.0, 1.0) as f32 * rail.width();
+
+    let finger_id = id.with("finger");
+    let mut finger: Option<Finger> = ui.data(|d| d.get_temp(finger_id));
+    if resp.dragged() {
+        let moved = ui.input(|i| {
+            let p = &i.pointer;
+            p.latest_pos().zip(p.press_origin()).map(|(a, b)| a - b)
+        });
+        match finger {
+            None => {
+                let m = moved.unwrap_or_default();
+                if m.length() > 6.0 {
+                    finger = Some(if m.x.abs() >= m.y.abs() {
+                        Finger::Slide(*v)
+                    } else {
+                        Finger::Scroll
+                    });
+                }
+            }
+            Some(Finger::Slide(raw)) => {
+                let dx = resp.drag_delta().x as f64 / rail.width() as f64;
+                let raw = (raw + dx * span).clamp(lo, hi);
+                // The default is slightly sticky, so it is easy to come back to.
+                let snap = !integer && (raw - default).abs() < span * 0.012;
+                *v = if snap { default } else { raw };
+                finger = Some(Finger::Slide(raw));
+            }
+            Some(Finger::Scroll) => pass_scroll(ui, &resp),
+        }
+    } else {
+        if resp.drag_stopped() && matches!(finger, Some(Finger::Scroll)) {
+            fling(ui);
+        }
+        finger = None;
+        if let Some(p) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
+            let from_handle = p.x - to_x(*v);
+            let step = if integer { 1.0 } else { span / 100.0 };
+            if p.y < rail.top() - 14.0 {
+                // The name: nothing to do.
+            } else if from_handle.abs() > 22.0 {
+                *v = (*v + step * from_handle.signum() as f64).clamp(lo, hi);
+            } else if resp.double_clicked() {
+                *v = default;
+            }
+        }
+    }
+    ui.data_mut(|d| match finger {
+        Some(f) => {
+            d.insert_temp(finger_id, f);
+        }
+        None => d.remove::<Finger>(finger_id),
+    });
+    let sliding = matches!(finger, Some(Finger::Slide(_)));
+    wheel_adjust(ui, row, v, lo, hi, integer);
+    if integer {
+        *v = v.round();
+    }
+
+    // Number at the right: tap to type. Reset next to it, when there is something to undo.
+    let accent = ui.visuals().selection.stroke.color;
+    let nrect = egui::Rect::from_min_size(
+        egui::pos2(row.right() - NUM_W, row.top()),
+        Vec2::new(NUM_W, TOP),
+    );
+    touch_number(ui, id.with("num"), nrect, v, lo, hi, fmt, sliding);
+    let mut name_right = nrect.left() - 8.0;
+    if (*v - default).abs() > 1e-6 {
+        let r = egui::Rect::from_min_size(
+            egui::pos2(nrect.left() - 44.0, row.top()),
+            Vec2::new(44.0, TOP),
+        );
+        name_right = r.left();
+        let rr = ui.interact(r, id.with("reset"), Sense::click());
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            "↺",
+            egui::FontId::proportional(18.0),
+            theme::TEXT_MUTED,
+        );
+        if rr.clicked() {
+            *v = default;
+        }
+    }
+    let name = egui::Rect::from_min_max(row.min, egui::pos2(name_right, row.top() + TOP));
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(name)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    )
+    .add(egui::Label::new(RichText::new(label).color(theme::TEXT_2)).truncate());
+
+    let p = ui.painter();
+    p.rect_filled(rail, 3.0, RAIL);
+    let (hx, base_x) = (to_x(*v), to_x(default));
+    p.rect_filled(
+        egui::Rect::from_x_y_ranges(base_x.min(hx)..=base_x.max(hx), rail.y_range()),
+        3.0,
+        accent,
+    );
+    if default > lo && default < hi {
+        p.vline(
+            base_x,
+            egui::Rangef::new(rail.center().y - 8.0, rail.center().y + 8.0),
+            Stroke::new(2.0, theme::TEXT_FAINT),
+        );
+    }
+    let handle = egui::pos2(hx, rail.center().y);
+    p.circle_filled(
+        handle,
+        if sliding { 13.0 } else { 11.0 },
+        Color32::from_rgb(0xF4, 0xF2, 0xF8),
+    );
+    let changed = *v != before;
+    if changed {
+        ui.ctx().request_repaint();
+    }
+    changed
+}
+
+/// The number of a touch parameter row: tap it to type a value.
+#[allow(clippy::too_many_arguments)]
+fn touch_number(
+    ui: &mut Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    v: &mut f64,
+    lo: f64,
+    hi: f64,
+    fmt: &dyn Fn(f64) -> String,
+    sliding: bool,
+) {
+    let editing: Option<String> = ui.data(|d| d.get_temp(id));
+    if let Some(mut text) = editing {
+        let field = egui::TextEdit::singleline(&mut text)
+            .id(id.with("edit"))
+            .align(egui::Align2::RIGHT_CENTER)
+            .font(egui::TextStyle::Monospace);
+        let r = ui
+            .scope(|ui| {
+                ui.spacing_mut().interact_size.y = 0.0;
+                ui.put(rect, field)
+            })
+            .inner;
+        if r.lost_focus() {
+            if let Some(n) = parse_shown(&text, lo, hi, fmt) {
+                *v = n.clamp(lo, hi);
+            }
+            ui.data_mut(|d| d.remove::<String>(id));
+        } else {
+            ui.data_mut(|d| d.insert_temp(id, text));
+        }
+        return;
+    }
+    // A bit taller than it looks: the slider below gives up its empty top edge.
+    let target = egui::Rect::from_min_max(rect.min, rect.max + Vec2::new(0.0, 10.0));
+    let r = ui.interact(target, id.with("tap"), Sense::click());
+    let p = ui.painter();
+    let galley = p.layout_no_wrap(
+        fmt(*v),
+        egui::FontId::monospace(13.0),
+        if sliding { theme::TEXT } else { theme::TEXT_2 },
+    );
+    let pill = egui::Rect::from_min_max(
+        egui::pos2(rect.right() - galley.size().x - 16.0, rect.top() + 2.0),
+        rect.max - Vec2::new(0.0, 2.0),
+    );
+    p.rect_filled(
+        pill,
+        6.0,
+        if sliding {
+            theme::ACTIVE
+        } else {
+            theme::CONTROL
+        },
+    );
+    p.galley(pill.center() - galley.size() / 2.0, galley, theme::TEXT);
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(id, fmt(*v)));
+        ui.memory_mut(|m| m.request_focus(id.with("edit")));
+    }
+}
+
+/// Hand a widget's drag to the panel around it, as if the finger were on the background.
+fn pass_scroll(ui: &Ui, r: &Response) {
+    ui.scroll_with_delta_animation(r.drag_delta(), egui::style::ScrollAnimation::none());
+}
+
+/// Let the panel run on after [`pass_scroll`], by the speed the finger had.
+fn fling(ui: &Ui) {
+    let speed = ui.input(|i| i.pointer.velocity());
+    if speed.length() > 80.0 {
+        ui.scroll_with_delta_animation(speed * 0.22, egui::style::ScrollAnimation::duration(0.45));
+    }
+}
+
+/// Whether a drag that picks `r` up starts now. With a mouse, at once; with a finger,
+/// after a short hold (anything quicker scrolls the panel).
+pub fn picked_up(ui: &Ui, r: &Response) -> bool {
+    if !theme::touch() {
+        return r.drag_started();
+    }
+    let id = r.id.with("picked-up");
+    if r.drag_started() {
+        let held = ui.input(|i| {
+            i.pointer
+                .press_start_time()
+                .is_some_and(|start| i.time - start > 0.3)
+        });
+        ui.data_mut(|d| d.insert_temp(id, held));
+        return held;
+    }
+    let scrolling = !ui.data(|d| d.get_temp(id)).unwrap_or(false);
+    if r.dragged() && scrolling {
+        pass_scroll(ui, r);
+    } else if r.drag_stopped() && scrolling {
+        fling(ui);
+    }
+    false
+}
+
 /// Mouse wheel over a parameter row changes the value; Shift = fine steps, Ctrl = big
 /// steps. The wheel is consumed so the panel doesn't scroll at the same time.
 fn wheel_adjust(ui: &mut Ui, row: egui::Rect, v: &mut f64, lo: f64, hi: f64, integer: bool) {
@@ -600,6 +946,10 @@ pub fn section_ex(
         .ctx()
         .data(|d| d.get_temp::<String>(focus_key()))
         .is_some_and(|f| f == id);
+    let flat = ui
+        .ctx()
+        .data(|d| d.get_temp::<&'static str>(flat_key()))
+        .is_some_and(|f| f == id);
     let id = ui.make_persistent_id(id);
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
         ui.ctx(),
@@ -610,9 +960,12 @@ pub fn section_ex(
         state.set_open(true);
         ui.ctx().data_mut(|d| d.remove::<String>(focus_key()));
     }
-    let open = state.is_open();
+    let open = flat || state.is_open();
     let w = ui.available_width();
-    let hrect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(w, 40.0));
+    let hrect = egui::Rect::from_min_size(
+        ui.cursor().min,
+        Vec2::new(w, if flat { 40.0 } else { theme::hit(40.0) }),
+    );
     // The header itself first, so the ↺ added after it gets its own clicks.
     let resp = ui.interact(hrect, id.with("hdr"), Sense::click());
     let mut reset = false;
@@ -621,8 +974,10 @@ pub fn section_ex(
             .max_rect(hrect.shrink2(Vec2::new(16.0, 0.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    let chev = if open { "▼" } else { "▶" };
-    hui.label(RichText::new(chev).size(9.0).color(theme::TEXT_FAINT));
+    if !flat {
+        let chev = if open { "▼" } else { "▶" };
+        hui.label(RichText::new(chev).size(9.0).color(theme::TEXT_FAINT));
+    }
     hui.label(
         RichText::new(title)
             .family(theme::strong())
@@ -635,7 +990,7 @@ pub fn section_ex(
                     egui::Button::new(RichText::new("↺").size(14.0).color(theme::TEXT_MUTED))
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE)
-                        .min_size(Vec2::splat(22.0)),
+                        .min_size(Vec2::splat(theme::hit(22.0))),
                 )
                 .on_hover_text(t(
                     "Riporta la sezione ai valori predefiniti",
@@ -654,11 +1009,11 @@ pub fn section_ex(
     if focused {
         ui.scroll_to_rect(hrect, Some(egui::Align::TOP));
     }
-    if resp.clicked() {
+    if resp.clicked() && !flat {
         state.toggle(ui);
     }
     state.store(ui.ctx());
-    if resp.hovered() {
+    if resp.hovered() && !flat {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if open {
@@ -687,9 +1042,28 @@ pub fn focus_section(ctx: &egui::Context, id: &str) {
     ctx.data_mut(|d| d.insert_temp(focus_key(), id.to_string()));
 }
 
-/// A section is waiting to be opened by `focus_section`.
-pub fn focus_pending(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<String>(focus_key()).is_some())
+/// The section waiting to be opened by `focus_section`.
+pub fn focus_pending(ctx: &egui::Context) -> Option<String> {
+    ctx.data(|d| d.get_temp::<String>(focus_key()))
+}
+
+pub fn clear_focus(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<String>(focus_key()));
+}
+
+fn flat_key() -> egui::Id {
+    egui::Id::unique("flat-section")
+}
+
+/// Draw the section with this id always open, without the fold arrow: on phones it has
+/// a panel of its own.
+pub fn flat_section(ctx: &egui::Context, id: Option<&'static str>) {
+    ctx.data_mut(|d| match id {
+        Some(id) => {
+            d.insert_temp(flat_key(), id);
+        }
+        None => d.remove::<&'static str>(flat_key()),
+    });
 }
 
 pub fn separator(ui: &mut Ui) {
@@ -756,7 +1130,11 @@ pub fn logo(ui: &mut Ui, accent: Color32) {
 /// Tone curve editor: drag points, click on empty space to add one, right-click a
 /// point to remove it, double-click to reset. Returns true if the curve changed.
 pub fn curve_editor(ui: &mut Ui, accent: Accent, curve: &mut Vec<[f32; 2]>) -> bool {
-    let side = ui.available_width().min(220.0);
+    let side = ui
+        .available_width()
+        .min(if theme::touch() { 300.0 } else { 220.0 });
+    // Fingers are less precise than the pointer.
+    let reach = if theme::touch() { 24.0 } else { 10.0 };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
     let p = ui.painter_at(rect.expand(4.0));
     p.rect_filled(rect, 6.0, theme::CONTROL);
@@ -783,7 +1161,7 @@ pub fn curve_editor(ui: &mut Ui, accent: Accent, curve: &mut Vec<[f32; 2]>) -> b
     let drag_id = ui.make_persistent_id("curve-drag");
     let mut dragging: Option<usize> = ui.data(|d| d.get_temp(drag_id)).flatten();
     let hit = |curve: &[[f32; 2]], q: egui::Pos2| {
-        curve.iter().position(|&v| to_screen(v).distance(q) < 10.0)
+        curve.iter().position(|&v| to_screen(v).distance(q) < reach)
     };
     if resp.double_clicked() {
         curve.clear();
@@ -886,6 +1264,68 @@ mod tests {
         let times = |v: f64| format!("{v}×");
         assert_eq!(parse_shown("4x", 1.0, 32.0, &times), Some(4.0));
         assert_eq!(parse_shown("abc", 0.0, 1.0, &pct), None);
+    }
+
+    /// Runs `path` as one finger over a touch slider (0..=10, default 3) at the top of a
+    /// 400-point screen, and returns the value.
+    fn finger(ctx: &egui::Context, clock: &mut f64, value: &mut f64, path: &[egui::Pos2]) {
+        let mut step = |events: Vec<egui::Event>, value: &mut f64| {
+            *clock += 0.02;
+            let input = egui::RawInput {
+                time: Some(*clock),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(400.0, 300.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                touch_param_row(ui, "x", value, 0.0, 10.0, 3.0, false, &|v| v.to_string());
+            });
+            out.textures_delta.clear();
+        };
+        step(vec![egui::Event::PointerMoved(path[0])], value);
+        step(vec![press(path[0], true)], value);
+        for p in path {
+            step(vec![egui::Event::PointerMoved(*p)], value);
+        }
+        let end = *path.last().unwrap();
+        step(vec![press(end, false)], value);
+        step(vec![egui::Event::PointerGone], value);
+    }
+
+    #[test]
+    fn touch_slider_follows_the_finger_but_not_scrolling() {
+        let ctx = egui::Context::default();
+        let (mut t, mut v) = (0.0, 5.0);
+        let line = |dx: f32, dy: f32| -> Vec<egui::Pos2> {
+            (0..=10)
+                .map(|i| egui::pos2(100.0 + dx * i as f32, 46.0 + dy * i as f32))
+                .collect()
+        };
+        finger(&ctx, &mut t, &mut v, &line(0.5, -8.0));
+        assert_eq!(v, 5.0, "an upward swipe scrolls, it doesn't set the value");
+        t += 1.0;
+        finger(&ctx, &mut t, &mut v, &line(10.0, 0.0));
+        assert!(
+            v > 6.0 && v < 8.0,
+            "100 points right from a touch far from the handle add about a quarter: {v}"
+        );
+    }
+
+    #[test]
+    fn touch_slider_taps() {
+        let ctx = egui::Context::default();
+        let (mut t, mut v) = (0.0, 5.0);
+        finger(&ctx, &mut t, &mut v, &[egui::pos2(380.0, 46.0)]);
+        assert!((v - 5.1).abs() < 1e-6, "one step towards the tap: {v}");
+        t += 1.0;
+        let handle = egui::pos2(202.0, 46.0);
+        finger(&ctx, &mut t, &mut v, &[handle]);
+        assert!((v - 5.1).abs() < 1e-6, "a tap on the handle does nothing");
+        finger(&ctx, &mut t, &mut v, &[handle]);
+        assert_eq!(v, 3.0, "a double tap on the handle resets");
     }
 
     #[test]

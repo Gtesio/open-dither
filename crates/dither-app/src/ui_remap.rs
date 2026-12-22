@@ -55,8 +55,7 @@ pub fn section(app: &mut App, ui: &mut egui::Ui) {
                     );
                     changed = true;
                 }
-                if ui
-                    .small_button("↺")
+                if crate::widgets::small_button(ui, "↺")
                     .on_hover_text(t("Ripristina questo colore", "Reset this colour"))
                     .clicked()
                 {
@@ -240,7 +239,7 @@ fn ranges_ui(app: &mut App, ui: &mut egui::Ui) -> bool {
                         r.amount = a / 100.0;
                         changed = true;
                     }
-                    if ui.small_button("✕").clicked() {
+                    if crate::widgets::small_button(ui, "✕").clicked() {
                         remove = Some(k);
                     }
                 });

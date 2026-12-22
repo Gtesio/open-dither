@@ -558,7 +558,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
             } else {
                 // Small screens: one column, scrolling.
                 egui::ScrollArea::vertical()
-                    .max_height(size.y - 52.0 - 64.0)
+                    // The footer: two rows of buttons.
+                    .max_height(ui.available_height() - 2.0 * theme::hit(34.0) - 38.0)
                     .auto_shrink(false)
                     .show(ui, |ui| {
                         egui::Frame::new().inner_margin(14).show(ui, |ui| {
@@ -776,6 +777,9 @@ fn main_column(app: &mut App, ui: &mut egui::Ui) {
             RichText::new(t("Anteprima sull'immagine", "Preview on the image"))
                 .family(theme::strong()),
         );
+        if ui.available_width() < 200.0 && !ed.eyedropper {
+            return;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(if ed.eyedropper {

@@ -32,6 +32,7 @@ mod ui_effects;
 mod ui_inspector;
 mod ui_layout;
 mod ui_light;
+mod ui_phone;
 mod ui_remap;
 mod ui_shapes;
 mod ui_shell;
@@ -75,6 +76,24 @@ pub fn run(mut options: eframe::NativeOptions, initial: Option<PathBuf>) -> efra
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // So windows, menus and the layout stay clear of the system bars.
+        #[cfg(target_os = "android")]
+        {
+            let [left, top, right, bottom] = android::insets(ctx);
+            raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+                left,
+                right,
+                top,
+                bottom,
+            }));
+        }
+        #[cfg(not(target_os = "android"))]
+        if theme::touch() {
+            ui_canvas::mouse_as_finger(ctx, raw);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if let Some(done) = self.worker.poll() {
@@ -93,18 +112,28 @@ impl eframe::App for App {
         #[cfg(target_os = "android")]
         android::tick(&ctx);
         commands::shortcuts(self, &ctx);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack))
+            && !ui_phone::go_back(self, &ctx)
+        {
+            // Keep the work: the app goes to the background instead of closing.
+            #[cfg(target_os = "android")]
+            android::to_background();
+        }
         self.open_dropped(&ctx);
         self.video_tick(&ctx);
         ui_algo::tick(self, &ctx);
 
         let before = self.settings.clone();
         let tl_before = self.video.as_ref().map(|v| v.timeline.clone());
-        #[cfg(target_os = "android")]
-        ui_layout::safe_area(ui, android::insets(&ctx));
+        ui_layout::safe_area(ui);
         self.form = ui_layout::Form::of(&ctx);
-        ui_shell::top_bar(self, ui);
+        if self.form != ui_layout::Form::Narrow {
+            self.immersive = false;
+            ui_shell::top_bar(self, ui);
+        }
         ui_layout::panels(self, ui);
         ui_canvas::canvas(self, ui);
+        ui_phone::menu(self, &ctx);
         ui_algo::window(self, &ctx);
         if std::mem::take(&mut self.remap_dirty) {
             self.refresh_result(&ctx);

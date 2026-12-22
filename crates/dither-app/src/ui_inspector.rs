@@ -31,51 +31,103 @@ pub fn inspector(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Tool tabs and every section, scrolling; also shown in the phone layout's sheet.
+/// Tool tabs and every section, scrolling.
 pub fn contents(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    left: 16,
-                    right: 16,
-                    top: 16,
-                    bottom: 12,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let mut tool = app.tool();
-                    let changed = widgets::segmented(
-                        ui,
-                        &mut tool,
-                        &[
-                            (Tool::Dither, "Dither"),
-                            (Tool::Ascii, "ASCII"),
-                            (Tool::Shapes, t("Forme", "Shapes")),
-                            (Tool::Woodcut, t("Incisione", "Woodcut")),
-                            (Tool::Light, t("Luce", "Light")),
-                        ],
-                    );
-                    if changed {
-                        app.set_tool(tool);
-                    }
-                    ui.add_space(4.0);
-                    let sub = tool_hint(app.tool());
-                    ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
-                });
+            tool_tabs(app, ui);
             widgets::separator(ui);
-            match app.tool() {
-                Tool::Ascii => ui_ascii::ascii_section(ui, &mut app.settings.ascii),
-                Tool::Shapes => ui_shapes::shapes_section(ui, &mut app.settings.shapes),
-                Tool::Dither | Tool::Woodcut => algorithm(app, ui),
-                Tool::Light => light(app, ui),
-            }
+            tool_sections(app, ui);
             palette(app, ui);
             adjustments(app, ui);
             effects(app, ui);
         });
+}
+
+/// One group of the inspector, for the phone layout.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Tool,
+    Palette,
+    Adjust,
+    Effects,
+}
+
+/// Only the sections of `part`, scrolling.
+pub fn part(app: &mut App, ui: &mut egui::Ui, part: Part) {
+    let ctx = ui.ctx().clone();
+    egui::ScrollArea::vertical()
+        .id_salt(part as u8)
+        .auto_shrink(false)
+        .show(ui, |ui| match part {
+            Part::Tool => {
+                tool_tabs(app, ui);
+                widgets::flat_section(&ctx, Some("sec-alg"));
+                tool_sections(app, ui);
+            }
+            Part::Palette => {
+                widgets::flat_section(&ctx, Some("sec-pal"));
+                palette(app, ui);
+            }
+            Part::Adjust => {
+                widgets::flat_section(&ctx, Some("sec-adj"));
+                adjustments(app, ui);
+            }
+            Part::Effects => {
+                widgets::flat_section(&ctx, Some("sec-fx"));
+                effects(app, ui);
+            }
+        });
+    widgets::flat_section(&ctx, None);
+}
+
+fn tool_tabs(app: &mut App, ui: &mut egui::Ui) {
+    let phone = app.form == crate::ui_layout::Form::Narrow;
+    let tabs = [
+        (Tool::Dither, "Dither"),
+        (Tool::Ascii, "ASCII"),
+        (Tool::Shapes, t("Forme", "Shapes")),
+        (Tool::Woodcut, t("Incisione", "Woodcut")),
+        (Tool::Light, t("Luce", "Light")),
+    ];
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: if phone { 4 } else { 16 },
+            bottom: if phone { 4 } else { 12 },
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let mut tool = app.tool();
+            let mut changed = false;
+            if phone {
+                widgets::strip(ui, "tools", |ui| {
+                    changed = widgets::segmented(ui, &mut tool, &tabs);
+                });
+            } else {
+                changed = widgets::segmented(ui, &mut tool, &tabs);
+            }
+            if changed {
+                app.set_tool(tool);
+            }
+            if !phone {
+                ui.add_space(4.0);
+                let sub = tool_hint(app.tool());
+                ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
+            }
+        });
+}
+
+fn tool_sections(app: &mut App, ui: &mut egui::Ui) {
+    match app.tool() {
+        Tool::Ascii => ui_ascii::ascii_section(ui, &mut app.settings.ascii),
+        Tool::Shapes => ui_shapes::shapes_section(ui, &mut app.settings.shapes),
+        Tool::Dither | Tool::Woodcut => algorithm(app, ui),
+        Tool::Light => light(app, ui),
+    }
 }
 
 fn algorithm(app: &mut App, ui: &mut egui::Ui) {
@@ -104,7 +156,11 @@ fn algorithm(app: &mut App, ui: &mut egui::Ui) {
         modified,
         true,
         |ui| {
-            crate::ui_algo::field(app, ui);
+            if app.form == crate::ui_layout::Form::Narrow {
+                crate::ui_algo::strip(app, ui);
+            } else {
+                crate::ui_algo::field(app, ui);
+            }
             ui_algo_params::algorithm_params(ui, &mut app.settings.algorithm);
             slider_u32(
                 ui,
@@ -156,14 +212,24 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 app.pal_pick = (!app.pal_pick.0, None);
             }
             if app.pal_pick.0 {
-                let pos = app.pal_pick.1.unwrap_or_else(|| {
-                    egui::pos2(pick.rect.left() - 322.0, pick.rect.top())
-                        .max(egui::pos2(76.0, 60.0))
-                });
+                let phone = app.form == crate::ui_layout::Form::Narrow;
+                let screen = ui.ctx().content_rect();
+                let pos = if phone {
+                    // Over the panel, not over the photo: each pick shows at once.
+                    let panel = ui.clip_rect();
+                    egui::pos2(panel.left(), panel.top() - 24.0)
+                        .min(screen.max - Vec2::splat(300.0))
+                } else {
+                    app.pal_pick.1.unwrap_or_else(|| {
+                        egui::pos2(pick.rect.left() - 322.0, pick.rect.top())
+                            .max(egui::pos2(76.0, 60.0))
+                    })
+                };
                 let area = egui::Area::new(egui::Id::NULL.with("palette-picker"))
                     .order(egui::Order::Foreground)
-                    .movable(true)
-                    .constrain(true)
+                    .movable(!phone)
+                    .constrain_to(screen)
+                    .default_size(screen.size())
                     .current_pos(pos)
                     .show(ui.ctx(), |ui| {
                         egui::Frame::new()
@@ -178,7 +244,11 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                             })
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
-                                ui.set_width(290.0);
+                                ui.set_width(if phone {
+                                    screen.width().min(420.0) - 26.0
+                                } else {
+                                    290.0
+                                });
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new(t("⠿ Palette", "⠿ Palettes"))
@@ -189,14 +259,19 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if ui.small_button("✕").clicked() {
+                                            if widgets::small_button(ui, "✕").clicked() {
                                                 app.pal_pick.0 = false;
                                             }
                                         },
                                     );
                                 });
                                 egui::ScrollArea::vertical()
-                                    .max_height(420.0)
+                                    .max_height(if phone {
+                                        screen.bottom() - pos.y - 80.0
+                                    } else {
+                                        420.0
+                                    })
+                                    .auto_shrink([!phone, true])
                                     .show(ui, |ui| {
                                         for cat in app.library.categories() {
                                             widgets::overline(ui, &cat);
@@ -205,6 +280,9 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                                                     == cat
                                             }) {
                                                 let r = ui.horizontal(|ui| {
+                                                    if theme::touch() {
+                                                        ui.set_min_width(ui.available_width());
+                                                    }
                                                     widgets::swatches(
                                                         ui,
                                                         &p.colors[..p.colors.len().min(8)],
@@ -216,7 +294,16 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                                                         &p.name,
                                                     ))
                                                 });
-                                                if r.inner.clicked() {
+                                                // On touch the whole row answers.
+                                                let row = theme::touch()
+                                                    && ui
+                                                        .interact(
+                                                            r.response.rect,
+                                                            r.response.id.with("row"),
+                                                            Sense::click(),
+                                                        )
+                                                        .clicked();
+                                                if r.inner.clicked() || row {
                                                     picked = Some(p.clone());
                                                 }
                                             }
@@ -243,9 +330,11 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
             let mut moved: Option<(usize, usize)> = None;
             egui::Grid::new("sw").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, c) in pal.colors.iter().enumerate() {
-                    let (rect, r) =
-                        ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::click_and_drag());
-                    if r.drag_started() {
+                    let (rect, r) = ui.allocate_exact_size(
+                        Vec2::new(w, theme::hit(36.0)),
+                        Sense::click_and_drag(),
+                    );
+                    if widgets::picked_up(ui, &r) {
                         egui::DragAndDrop::set_payload(ui.ctx(), i);
                     }
                     let p = ui.painter();

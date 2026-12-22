@@ -476,8 +476,7 @@ pub fn light_section(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui
-                                        .small_button("✕")
+                                    if widgets::small_button(ui, "✕")
                                         .on_hover_text(t("Rimuovi", "Remove"))
                                         .clicked()
                                     {

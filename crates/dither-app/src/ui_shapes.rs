@@ -44,6 +44,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                 ui.add(
                     egui::TextEdit::singleline(&mut code)
                         .desired_width(90.0)
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text(t("incolla un codice…", "paste a code…")),
                 );
                 if ui.button(t("Applica", "Apply")).clicked() {
@@ -162,8 +163,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                         }
                     }
                     if n > 1
-                        && ui
-                            .small_button("✕")
+                        && widgets::small_button(ui, "✕")
                             .on_hover_text(t("Rimuovi fascia", "Remove band"))
                             .clicked()
                     {
@@ -189,8 +189,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                     s.stops.clear();
                 }
                 if !s.stops.is_empty()
-                    && ui
-                        .small_button(t("Fasce uguali", "Equal bands"))
+                    && widgets::small_button(ui, t("Fasce uguali", "Equal bands"))
                         .on_hover_text(t(
                             "Distribuisci le fasce in modo uniforme",
                             "Spread the bands evenly",
@@ -346,8 +345,7 @@ pub fn shapes_section(ui: &mut Ui, s: &mut ShapeSettings) {
                 ui.horizontal(|ui| {
                     ui.label(format!("★ {}", c.name));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .small_button("✕")
+                        if widgets::small_button(ui, "✕")
                             .on_hover_text(t("Elimina", "Delete"))
                             .clicked()
                         {

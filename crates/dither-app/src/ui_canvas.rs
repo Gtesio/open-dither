@@ -7,6 +7,25 @@ use crate::widgets;
 use crate::{App, Compare, PreviewQuality};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
+/// Fingers on the photo. One: pan (when zoomed in), hold for the original, tap to hide
+/// or show the bars, double tap to zoom in there and back. Two: pinch and pan.
+#[derive(Default)]
+pub struct Touch {
+    /// The original is showing because of a hold.
+    holding: bool,
+    /// This touch was a hold or a pinch: letting go is not a tap.
+    spent: bool,
+    /// When a tap ended, while it could still become a double tap.
+    tapped: Option<f64>,
+}
+
+/// Short message over the photo: phones have no status bar.
+#[derive(Default)]
+pub struct Toast {
+    text: String,
+    until: f64,
+}
+
 pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
     let frame = egui::Frame::new().fill(theme::CANVAS);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
@@ -21,42 +40,77 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
         let full = Vec2::new(src.full.width() as f32, src.full.height() as f32);
         let narrow = app.form == crate::ui_layout::Form::Narrow;
         let margin = if narrow { 12.0 } else { 48.0 };
-        let bars = if narrow { 110.0 } else { 40.0 };
+        let bars = if narrow { 0.0 } else { 40.0 };
         app.fit_zoom = ((area.width() - margin * 2.0) / full.x)
             .min((area.height() - margin * 2.0 - bars) / full.y)
             .clamp(0.02, 32.0);
 
-        // Ctrl + scroll zooms.
+        let tap = ui.interact(area, ui.scope_id().with("tap"), Sense::click());
+        let hold = touch(app, ui, &tap, area);
+
+        // Ctrl + scroll or a pinch zooms, keeping the point under it still; two fingers
+        // also pan.
+        let pinch = ui.input(|i| i.multi_touch());
         let zd = ui.input(|i| i.zoom_delta());
-        if zd != 1.0 && ui.rect_contains_pointer(area) {
-            app.zoom = Some((app.zoom.unwrap_or(app.fit_zoom) * zd).clamp(0.02, 32.0));
+        let focus = pinch
+            .map(|m| m.center_pos)
+            .or(ui.input(|i| i.pointer.latest_pos()))
+            .filter(|p| area.contains(*p));
+        let mut offset = None;
+        if let Some(f) = focus.filter(|_| zd != 1.0 || pinch.is_some()) {
+            if pinch.is_some() || ui.rect_contains_pointer(area) {
+                let pan = pinch.map_or(Vec2::ZERO, |m| m.translation_delta);
+                let z = app.zoom.unwrap_or(app.fit_zoom);
+                // Not much smaller than the view: it would only get lost.
+                let min = if narrow { app.fit_zoom.min(1.0) } else { 0.02 };
+                let new = (z * zd).clamp(min, 32.0);
+                offset = zoom_to(app.img_rect, area, full * new, margin, f, pan);
+                app.zoom = (new > min || !narrow).then_some(new);
+            }
+        }
+        if let Some(f) = app.touch_zoom.take() {
+            // Double tap: actual pixels (or 3× the fitted size), then back to fit.
+            if app.zoom.is_some() {
+                app.zoom = None;
+            } else {
+                let new = (app.fit_zoom * 3.0).max(1.0);
+                offset = zoom_to(app.img_rect, area, full * new, margin, f, Vec2::ZERO);
+                app.zoom = Some(new);
+            }
         }
         let z = app.zoom.unwrap_or(app.fit_zoom);
         let size = full * z;
 
-        let compare =
-            if ui.input(|i| i.key_down(egui::Key::Space)) && !ctx.egui_wants_keyboard_input() {
-                Compare::Original
-            } else {
-                app.compare
-            };
+        let compare = if hold
+            || ui.input(|i| i.key_down(egui::Key::Space)) && !ctx.egui_wants_keyboard_input()
+        {
+            Compare::Original
+        } else {
+            app.compare
+        };
 
         // Image (scrollable when larger than the view).
         let mut img_rect = Rect::NOTHING;
-        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            // Middle button drag, or two fingers, pan the image.
+        let mut scroll = egui::ScrollArea::both().auto_shrink(false);
+        if narrow {
+            scroll =
+                scroll.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        }
+        if pinch.is_some() {
+            // The first finger also moves the pointer: don't pan twice.
+            scroll = scroll.scroll_source(egui::scroll_area::ScrollSource::NONE);
+        }
+        if let Some(o) = offset {
+            scroll = scroll.scroll_offset(o);
+        }
+        scroll.show(ui, |ui| {
+            // Middle button drag pans the image.
             if ui.input(|i| i.pointer.middle_down()) && ui.rect_contains_pointer(area) {
                 ui.scroll_with_delta(ui.input(|i| i.pointer.delta()));
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
-            if let Some(touch) = ui.input(|i| i.multi_touch()) {
-                ui.scroll_with_delta(touch.translation_delta);
-            }
             let avail = ui.available_size();
-            let pad = Vec2::new(
-                ((avail.x - size.x) / 2.0).max(margin),
-                ((avail.y - size.y) / 2.0).max(margin),
-            );
+            let pad = padding(avail, size, margin);
             let (outer, _) = ui.allocate_exact_size(size + pad * 2.0, Sense::hover());
             img_rect = Rect::from_min_size(outer.min + pad, size);
             let p = ui.painter();
@@ -97,6 +151,8 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             }
         });
 
+        app.img_rect = img_rect;
+
         // Split divider and labels (drawn over the scroll area, clipped to it).
         if compare == Compare::Split && img_rect.is_positive() {
             let p = ui.painter().with_clip_rect(area);
@@ -104,12 +160,10 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             let line = Color32::from_rgb(0xFC, 0xEE, 0xC8);
             let handle_rect =
                 Rect::from_center_size(Pos2::new(sx, img_rect.center().y), Vec2::new(30.0, 30.0));
-            let line_hit = Rect::from_min_max(
-                Pos2::new(sx - 6.0, img_rect.top()),
-                Pos2::new(sx + 6.0, img_rect.bottom()),
-            );
+            let reach = if theme::touch() { 22.0 } else { 6.0 };
+            let line_hit = Rect::from_x_y_ranges(sx - reach..=sx + reach, img_rect.y_range());
             let r = ui.interact(
-                line_hit.union(handle_rect),
+                line_hit.union(handle_rect).intersect(area),
                 ui.scope_id().with("split"),
                 Sense::drag(),
             );
@@ -147,15 +201,234 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 let r = align
                     .anchor_size(pos, galley.size())
                     .expand2(Vec2::new(8.0, 3.0));
-                if area.contains_rect(r) {
+                // Skipped when the photo is too small for both.
+                if area.contains_rect(r) && img_rect.width() > 170.0 {
                     p.rect_filled(r, 5.0, Color32::from_rgba_unmultiplied(15, 15, 18, 205));
                     p.galley(r.min + Vec2::new(8.0, 3.0), galley, theme::TEXT);
                 }
             }
         }
 
-        overlays(app, ui, area);
+        if hold {
+            let g = ui.painter().layout_no_wrap(
+                t("Originale", "Original").into(),
+                egui::FontId::proportional(13.0),
+                theme::TEXT,
+            );
+            let r = Rect::from_center_size(
+                Pos2::new(area.center().x, area.top() + 28.0),
+                g.size() + Vec2::new(24.0, 12.0),
+            );
+            let p = ui.painter();
+            p.rect_filled(r, r.height() / 2.0, Color32::from_black_alpha(190));
+            p.galley(r.center() - g.size() / 2.0, g, theme::TEXT);
+        }
+        if narrow {
+            phone_overlays(app, ui, area);
+        } else {
+            overlays(app, ui, area);
+        }
     });
+}
+
+/// Space around the image inside the scrolling canvas: at least `margin`, or what
+/// centres it.
+fn padding(area: Vec2, img: Vec2, margin: f32) -> Vec2 {
+    ((area - img) / 2.0).max(Vec2::splat(margin))
+}
+
+/// Scroll offset that keeps the image point (of the image drawn at `old`) now under `focus` there, moved by `pan`,
+/// once the image is drawn at `size`.
+fn zoom_to(old: Rect, area: Rect, size: Vec2, margin: f32, focus: Pos2, pan: Vec2) -> Option<Vec2> {
+    if !old.is_positive() {
+        return None;
+    }
+    let at = (focus - old.min) / old.size();
+    let min = focus + pan - at * size;
+    Some((area.min + padding(area.size(), size, margin) - min).max(Vec2::ZERO))
+}
+
+/// One-finger gestures on the photo (see [`Touch`]). Returns true while it is held to
+/// show the original.
+fn touch(app: &mut App, ui: &egui::Ui, tap: &egui::Response, area: Rect) -> bool {
+    const HOLD: f64 = 0.22;
+    const DOUBLE: f64 = 0.3;
+    if !theme::touch() {
+        return false;
+    }
+    let ctx = ui.ctx();
+    let now = ctx.input(|i| i.time);
+    let (since, moved, pinch) = ctx.input(|i| {
+        let p = &i.pointer;
+        (
+            p.press_start_time(),
+            p.press_origin()
+                .zip(p.latest_pos())
+                .map_or(0.0, |(a, b)| a.distance(b)),
+            i.multi_touch().is_some(),
+        )
+    });
+    let touch = &mut app.touch;
+    if tap.is_pointer_button_down_on() {
+        if pinch {
+            touch.spent = true;
+            touch.holding = false;
+        } else if !touch.spent && moved < 8.0 {
+            let left = since.map_or(HOLD, |s| HOLD - (now - s));
+            if left <= 0.0 {
+                touch.holding = true;
+                touch.spent = true;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            }
+        }
+        return touch.holding;
+    }
+    let spent = std::mem::take(&mut touch.spent);
+    touch.holding = false;
+    if spent {
+        touch.tapped = None;
+    } else if tap.double_clicked() {
+        touch.tapped = None;
+        app.touch_zoom = tap.interact_pointer_pos().filter(|p| area.contains(*p));
+    } else if tap.clicked() {
+        touch.tapped = Some(now);
+    }
+    if let Some(at) = app.touch.tapped {
+        if now - at >= DOUBLE {
+            app.touch.tapped = None;
+            if app.form == crate::ui_layout::Form::Narrow {
+                app.immersive = !app.immersive;
+                ctx.request_repaint();
+            }
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(DOUBLE - (now - at)));
+        }
+    }
+    false
+}
+
+/// Desktop with `DITHER_FORGE_TOUCH`: the mouse also sends touches, like a phone screen.
+#[cfg(not(target_os = "android"))]
+pub fn mouse_as_finger(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    let mut down = ctx.input(|i| i.pointer.primary_down());
+    let mut out = Vec::with_capacity(raw.events.len());
+    for e in raw.events.drain(..) {
+        let touch = |phase, pos| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(0),
+            phase,
+            pos,
+            force: None,
+        };
+        match e {
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                ..
+            } => {
+                down = pressed;
+                if pressed {
+                    out.push(egui::Event::PointerMoved(pos));
+                    out.push(touch(egui::TouchPhase::Start, pos));
+                    out.push(e);
+                } else {
+                    out.push(e);
+                    out.push(touch(egui::TouchPhase::End, pos));
+                    out.push(egui::Event::PointerGone);
+                }
+            }
+            egui::Event::PointerMoved(pos) => {
+                if down {
+                    out.push(touch(egui::TouchPhase::Move, pos));
+                    out.push(e);
+                }
+            }
+            e => out.push(e),
+        }
+    }
+    raw.events = out;
+}
+
+/// Over the photo on phones: only what matters right now (rendering, zoom, messages).
+fn phone_overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    let p = ui.painter().with_clip_rect(area);
+    if app.busy() {
+        let r =
+            Rect::from_center_size(area.right_top() + Vec2::new(-24.0, 24.0), Vec2::splat(20.0));
+        p.circle_filled(r.center(), 15.0, Color32::from_black_alpha(150));
+        egui::Spinner::new()
+            .size(18.0)
+            .color(app.accent.base)
+            .paint_at(ui, r);
+    }
+    if let (Some(z), false) = (app.zoom, app.immersive) {
+        // Zoomed in: how much, and a way back.
+        let r = Rect::from_min_size(area.min + Vec2::splat(8.0), Vec2::new(116.0, 44.0));
+        let resp = ui.interact(r, ui.scope_id().with("fit"), Sense::click());
+        let pill = r.shrink2(Vec2::new(0.0, 6.0));
+        let p = ui.painter();
+        p.rect_filled(pill, 16.0, Color32::from_rgba_unmultiplied(20, 20, 24, 230));
+        p.text(
+            pill.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{:.0}%  ·  {}", z * 100.0, t("Adatta", "Fit")),
+            egui::FontId::proportional(12.5),
+            theme::TEXT,
+        );
+        if resp.clicked() {
+            app.zoom = None;
+        }
+    }
+    toast(app, ui, area);
+}
+
+/// Shows a new status message for a few seconds; with "Share" after an export.
+fn toast(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    let now = ui.input(|i| i.time);
+    if app.toast.text != app.status {
+        // Nothing to say when the app starts.
+        let first = app.toast.text.is_empty();
+        app.toast.text.clone_from(&app.status);
+        if !first {
+            let read = 2.0 + app.status.chars().count() as f64 * 0.04;
+            app.toast.until =
+                now + read.min(7.0) + if app.last_export.is_some() { 3.0 } else { 0.0 };
+        }
+    }
+    if now >= app.toast.until {
+        app.last_export = None;
+        return;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(app.toast.until - now));
+    let share = cfg!(target_os = "android") && app.last_export.is_some();
+    let w = (area.width() - 24.0).min(420.0);
+    egui::Area::new(ui.scope_id().with("toast"))
+        .order(egui::Order::Middle)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(area.center_bottom() - Vec2::new(0.0, 12.0))
+        .show(ui.ctx(), |ui| {
+            widgets::floating().show(ui, |ui| {
+                ui.set_max_width(w - 16.0);
+                ui.horizontal(|ui| {
+                    let text_w = ui.available_width() - if share { 110.0 } else { 0.0 };
+                    ui.scope(|ui| {
+                        ui.set_max_width(text_w);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&app.toast.text).size(13.0).color(theme::TEXT),
+                            )
+                            .wrap(),
+                        );
+                    });
+                    if share && widgets::secondary(ui, t("Condividi", "Share")).clicked() {
+                        crate::ui_dialogs::share(app);
+                    }
+                });
+            });
+        });
 }
 
 fn draw_dots(p: &egui::Painter, area: Rect) {
@@ -172,6 +445,10 @@ fn draw_dots(p: &egui::Painter, area: Rect) {
 }
 
 fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context) {
+    if app.form == crate::ui_layout::Form::Narrow {
+        phone_empty_state(app, ui, area, ctx);
+        return;
+    }
     let card = Rect::from_center_size(area.center(), Vec2::new(420.0, 210.0));
     let hovering_file = ctx.input(|i| !i.raw.hovered_files.is_empty());
     let p = ui.painter();
@@ -237,6 +514,52 @@ fn empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context
     );
 }
 
+fn phone_empty_state(app: &mut App, ui: &mut egui::Ui, area: Rect, ctx: &egui::Context) {
+    let w = (area.width() - 48.0).min(300.0);
+    let h = 232.0f32.min(area.height());
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_center_size(area.center(), Vec2::new(w, h)))
+            .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    let button = |ui: &mut egui::Ui, text: &str| {
+        ui.add(
+            egui::Button::new(RichText::new(text).size(14.0))
+                .corner_radius(10)
+                .min_size(Vec2::new(w, 48.0)),
+        )
+        .clicked()
+    };
+    ui.label(
+        RichText::new(t("Inizia da una foto", "Start with a photo"))
+            .family(theme::display())
+            .size(20.0)
+            .color(theme::TEXT),
+    );
+    ui.add_space(8.0);
+    let open = egui::Button::new(
+        RichText::new(t("Apri foto o video", "Open a photo or video"))
+            .size(15.0)
+            .family(theme::strong())
+            .color(app.accent.on),
+    )
+    .fill(app.accent.base)
+    .corner_radius(10)
+    .min_size(Vec2::new(w, 52.0));
+    if ui.add(open).clicked() {
+        app.open_image();
+    }
+    if button(&mut ui, t("Apri un progetto", "Open a project")) {
+        app.open_project_dialog();
+    }
+    if button(&mut ui, t("Nuova tela vuota", "New blank canvas")) {
+        app.new_canvas(ctx, 1080, 1920, dither_core::Rgb(0, 0, 0));
+        app.set_tool(crate::Tool::Light);
+        app.sheet_tab = crate::ui_phone::SheetTab::Tool;
+        app.sheet_open = true;
+    }
+}
+
 fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
     // Floating bars would sit on top of the dialogs.
     if app.show_dialog || app.show_settings || app.palette_editor.is_some() {
@@ -258,8 +581,8 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
             );
         });
 
-    // Render status, top-right (just the dot and time on phones).
-    let narrow = app.form == crate::ui_layout::Form::Narrow;
+    // Render status, top-right (just the dot and time when there is little room).
+    let narrow = area.width() < if theme::touch() { 680.0 } else { 500.0 };
     let status_w = if narrow { 90.0 } else { 240.0 };
     egui::Area::new(ui.scope_id().with("status"))
         .fixed_pos(Pos2::new(area.right() - status_w - 14.0, area.top() + 14.0))
@@ -300,13 +623,10 @@ fn overlays(app: &mut App, ui: &mut egui::Ui, area: Rect) {
         });
 
     // Zoom and preview quality, bottom-centre.
-    // Phones keep only the zoom (quality is in the View menu).
-    let bar_w = if narrow { 210.0 } else { 470.0 };
+    // With little room, only the zoom (quality is in the View menu).
     egui::Area::new(ui.scope_id().with("zoom"))
-        .fixed_pos(Pos2::new(
-            area.center().x - bar_w / 2.0,
-            area.bottom() - 54.0,
-        ))
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(area.center_bottom() - Vec2::new(0.0, 14.0))
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
             widgets::floating().show(ui, |ui| {
@@ -383,5 +703,23 @@ fn flat(t: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(t).size(16.0).color(theme::TEXT_2))
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::NONE)
-        .min_size(Vec2::splat(26.0))
+        .min_size(Vec2::splat(theme::hit(26.0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_fingers() {
+        let area = Rect::from_min_size(Pos2::new(0.0, 52.0), Vec2::new(360.0, 360.0));
+        let old = Rect::from_center_size(area.center(), Vec2::new(300.0, 300.0));
+        let (focus, size, margin) = (Pos2::new(230.0, 200.0), Vec2::splat(900.0), 12.0);
+        let offset = zoom_to(old, area, size, margin, focus, Vec2::ZERO).unwrap();
+        // Where the canvas then draws the image.
+        let min = area.min + padding(area.size(), size, margin) - offset;
+        let at = |img: Rect| (focus - img.min) / img.size();
+        let (a, b) = (at(old), at(Rect::from_min_size(min, size)));
+        assert!((a - b).length() < 1e-4, "{a:?} {b:?}");
+    }
 }

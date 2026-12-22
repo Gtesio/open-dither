@@ -50,6 +50,7 @@ pub fn run(app: AndroidApp) {
 }
 
 /// Space taken by the system bars and display cutout, in points.
+/// (keyboard included, so fields stay above it).
 pub fn insets(ctx: &eframe::egui::Context) -> [f32; 4] {
     let px = call_string("insets", "()Ljava/lang/String;", &[]).unwrap_or_default();
     let mut out = [0.0; 4];
@@ -74,7 +75,9 @@ pub fn tick(ctx: &eframe::egui::Context) {
         }
     }
     let want = ctx.output(|o| o.ime.is_some());
-    if KEYBOARD.swap(want, Ordering::Relaxed) != want {
+    // Back hides the keyboard without leaving the field: a tap brings it back.
+    let again = want && ctx.input(|i| i.pointer.any_click());
+    if KEYBOARD.swap(want, Ordering::Relaxed) != want || again {
         if let Some(app) = APP.get() {
             if want {
                 app.show_soft_input(true);
@@ -83,6 +86,29 @@ pub fn tick(ctx: &eframe::egui::Context) {
             }
         }
     }
+}
+
+/// Leave the app without closing it (Back with nothing left to close).
+pub fn to_background() {
+    with_env(|env, activity| {
+        env.call_method(activity, "toBackground", "()V", &[])?;
+        Ok(())
+    });
+}
+
+/// Open the system share sheet for an exported file.
+pub fn share(path: &Path) {
+    let path = path.display().to_string();
+    with_env(|env, activity| {
+        let p = env.new_string(path)?;
+        env.call_method(
+            activity,
+            "shareFile",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&p)],
+        )?;
+        Ok(())
+    });
 }
 
 /// The `files` backend: the system picker to open, shared folders to save.
