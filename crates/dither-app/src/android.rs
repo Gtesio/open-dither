@@ -25,7 +25,6 @@ use winit::window::WindowId;
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 /// A picker is open: poll the activity for its answer.
 static WAITING: AtomicBool = AtomicBool::new(false);
-static KEYBOARD: AtomicBool = AtomicBool::new(false);
 
 /// Folder name inside the shared Pictures/Movies/Documents folders.
 const FOLDER: &str = "Dither Forge";
@@ -136,7 +135,7 @@ pub fn insets(ctx: &eframe::egui::Context) -> [f32; 4] {
     out
 }
 
-/// Called every frame: collects picker answers and shows/hides the soft keyboard.
+/// Called every frame: collects picker answers.
 pub fn tick(ctx: &eframe::egui::Context) {
     if WAITING.load(Ordering::Relaxed) {
         if let Some(answer) = call_string("pollPicked", "()Ljava/lang/String;", &[]) {
@@ -150,17 +149,12 @@ pub fn tick(ctx: &eframe::egui::Context) {
             ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
     }
-    let want = ctx.output(|o| o.ime.is_some());
-    // Back hides the keyboard without leaving the field: a tap brings it back.
-    let again = want && ctx.input(|i| i.pointer.any_click());
-    if KEYBOARD.swap(want, Ordering::Relaxed) != want || again {
-        if let Some(app) = APP.get() {
-            if want {
-                app.show_soft_input(true);
-            } else {
-                app.hide_soft_input(false);
-            }
-        }
+}
+
+/// Show the soft keyboard again (egui opens and closes it with the field's focus).
+pub fn show_keyboard() {
+    if let Some(app) = APP.get() {
+        app.show_soft_input(true);
     }
 }
 

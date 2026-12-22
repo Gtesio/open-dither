@@ -52,6 +52,15 @@ sleep 2
 tap 1000 1543
 shot phone-keyboard 4
 focused phone-keyboard
+# A field that the keyboard covers: it must stay open, with the field scrolled into view.
+adb shell input keyevent 4
+sleep 2
+tap 960 2095
+sleep 3
+for i in 1 2 3 4 5 6 7 8; do
+  adb shell dumpsys input_method | grep -q "mInputShown=true" || { echo "SMOKE: keyboard closed by itself"; FAILED=1; }
+done
+shot phone-low-field 1
 for i in 1 2 3 4 5; do adb shell input keyevent 4; sleep 1; done
 shot phone-after-back 2
 adb shell pidof $PKG && echo "SMOKE: alive after Back" || { echo "SMOKE: gone after Back"; FAILED=1; }

@@ -152,9 +152,12 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .max_height(ui.available_height() - if foot { 76.0 } else { 0.0 })
-                .show(ui, |ui| match app.dialog_tab {
-                    DialogTab::Export => export_tab(app, ui),
-                    DialogTab::Batch => batch_tab(app, ui, ctx),
+                .show(ui, |ui| {
+                    match app.dialog_tab {
+                        DialogTab::Export => export_tab(app, ui),
+                        DialogTab::Batch => batch_tab(app, ui, ctx),
+                    }
+                    crate::keyboard::reveal(ui);
                 });
             if foot {
                 widgets::separator(ui);
@@ -1170,6 +1173,7 @@ fn settings(app: &mut App, ctx: &egui::Context) {
             .small()
             .color(theme::TEXT_MUTED),
         );
+        crate::keyboard::reveal(ui);
     });
     if !open {
         app.show_settings = false;

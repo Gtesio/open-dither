@@ -30,7 +30,7 @@ const MIN_SHEET: f32 = 170.0;
 
 /// The phone is on its side: tools and panel go to the right of the photo.
 fn sideways(ctx: &egui::Context) -> bool {
-    let r = ctx.content_rect();
+    let r = ctx.viewport_rect();
     r.width() > r.height()
 }
 
@@ -61,12 +61,18 @@ pub fn panels(app: &mut App, ui: &mut egui::Ui) {
     let frame = egui::Frame::new()
         .fill(theme::PANEL)
         .stroke(Stroke::new(1.0, theme::BORDER));
+    // While typing the tools give their room to the field being edited.
+    let typing = crate::keyboard::is_up(&ctx);
     if sideways(&ctx) {
-        egui::Panel::right("phone-nav")
-            .exact_size(72.0)
-            .resizable(false)
-            .frame(frame)
-            .show(ui, |ui| nav(app, ui, true));
+        if typing {
+            ui.skip_ahead_auto_ids(1);
+        } else {
+            egui::Panel::right("phone-nav")
+                .exact_size(72.0)
+                .resizable(false)
+                .frame(frame)
+                .show(ui, |ui| nav(app, ui, true));
+        }
         if app.sheet_open {
             let w = (ctx.content_rect().width() * 0.42).clamp(280.0, 380.0);
             egui::Panel::right("phone-sheet")
@@ -80,10 +86,14 @@ pub fn panels(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     top_bar(app, ui);
-    egui::Panel::bottom("phone-nav")
-        .exact_size(NAV)
-        .frame(frame)
-        .show(ui, |ui| nav(app, ui, false));
+    if typing {
+        ui.skip_ahead_auto_ids(1);
+    } else {
+        egui::Panel::bottom("phone-nav")
+            .exact_size(NAV)
+            .frame(frame)
+            .show(ui, |ui| nav(app, ui, false));
+    }
     if app.sheet_open {
         bottom_sheet(app, ui, frame);
     }

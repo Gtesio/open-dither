@@ -13,6 +13,7 @@ mod commands;
 mod files;
 mod history;
 mod i18n;
+mod keyboard;
 mod library;
 mod logging;
 mod looks;
@@ -97,6 +98,7 @@ impl eframe::App for App {
         #[cfg(not(target_os = "android"))]
         if theme::touch() {
             ui_canvas::mouse_as_finger(ctx, raw);
+            keyboard::pretend(ctx, raw);
         }
     }
 
@@ -155,6 +157,7 @@ impl eframe::App for App {
         }
         self.commit_history(&ctx);
         self.autosave(&ctx);
+        keyboard::end_frame(&ctx);
         self.log_status();
     }
 }
