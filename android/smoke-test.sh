@@ -63,6 +63,13 @@ adb shell am force-stop $PKG
 adb shell am start -W -n $PKG/.MainActivity
 shot phone-restored 10
 focused phone-restored
+# The device configuration changes while the app starts: it must not close by itself.
+for i in 1 2 3 4 5 6; do
+  adb shell "am force-stop $PKG; am start -n $PKG/.MainActivity; for s in 1.1 1.0 1.1 1.0 1.1 1.0; do sleep 0.1; settings put system font_scale \$s; done"
+  sleep 6
+  focused "changed at start $i"
+done
+adb logcat -d -s DitherForge:V | grep "before the window" | tail -n 5
 # Phone rotated while running (the window must follow the new size).
 adb shell settings put system accelerometer_rotation 1
 adb emu rotate

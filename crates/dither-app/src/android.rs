@@ -9,12 +9,18 @@
 
 use crate::files::{self, Dialog, Key, Kind};
 use android_activity::AndroidApp;
+use eframe::UserEvent;
 use jni::objects::{JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use std::ffi::{c_char, c_int, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::platform::android::EventLoopBuilderExtAndroid as _;
+use winit::window::WindowId;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 /// A picker is open: poll the activity for its answer.
@@ -47,6 +53,75 @@ pub fn run(app: AndroidApp) {
     match crate::run(options, None) {
         Ok(()) => logcat(5, "the event loop ended"),
         Err(e) => logcat(6, &format!("eframe: {e}")),
+    }
+}
+
+/// `eframe::run_native`, but window events that come before the window are dropped: eframe
+/// takes them as a sign that the app is closing and ends. winit sends one when the device
+/// configuration changes while the app starts.
+pub fn run_native(
+    name: &str,
+    mut options: eframe::NativeOptions,
+    creator: eframe::AppCreator<'_>,
+) -> eframe::Result {
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    if let Some(app) = options.android_app.take() {
+        builder.with_android_app(app);
+    }
+    let event_loop = builder.build()?;
+    let mut app = AfterWindow {
+        app: eframe::create_native(name, options, creator, &event_loop),
+        window: false,
+    };
+    Ok(event_loop.run_app(&mut app)?)
+}
+
+struct AfterWindow<'a> {
+    app: eframe::EframeWinitApplication<'a>,
+    /// The first window has been created.
+    window: bool,
+}
+
+impl ApplicationHandler<UserEvent> for AfterWindow<'_> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        self.window = true;
+        self.app.resumed(el);
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.window {
+            self.app.window_event(el, id, event);
+        } else {
+            logcat(4, &format!("before the window, ignored: {event:?}"));
+        }
+    }
+
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
+        self.app.new_events(el, cause);
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
+        self.app.user_event(el, event);
+    }
+
+    fn device_event(&mut self, el: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.app.device_event(el, id, event);
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.app.about_to_wait(el);
+    }
+
+    fn suspended(&mut self, el: &ActiveEventLoop) {
+        self.app.suspended(el);
+    }
+
+    fn exiting(&mut self, el: &ActiveEventLoop) {
+        self.app.exiting(el);
+    }
+
+    fn memory_warning(&mut self, el: &ActiveEventLoop) {
+        self.app.memory_warning(el);
     }
 }
 

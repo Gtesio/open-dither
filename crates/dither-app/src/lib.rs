@@ -61,7 +61,11 @@ pub fn run(mut options: eframe::NativeOptions, initial: Option<PathBuf>) -> efra
         eprintln!("logging disabled: {e}");
     }
     options.viewport = options.viewport.with_title("Dither Forge");
-    eframe::run_native(
+    #[cfg(target_os = "android")]
+    use android::run_native;
+    #[cfg(not(target_os = "android"))]
+    use eframe::run_native;
+    run_native(
         "dither-forge",
         options,
         Box::new(move |cc| {
