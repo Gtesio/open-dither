@@ -8,10 +8,22 @@ use crate::App;
 use dither_core::timeline::{self, Interp, Template};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
-const LABEL_W: f32 = 230.0;
 const RULER_H: f32 = 24.0;
 const CLIP_H: f32 = 54.0;
-const ROW_H: f32 = 34.0;
+
+/// Height of a track.
+fn row_h() -> f32 {
+    theme::hit(34.0)
+}
+
+/// Width of the track names.
+fn label_w() -> f32 {
+    if theme::touch() {
+        200.0
+    } else {
+        230.0
+    }
+}
 
 fn interp_label(i: Interp) -> &'static str {
     match i {
@@ -353,7 +365,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 // Labels.
                 ui.vertical(|ui| {
-                    ui.set_width(LABEL_W);
+                    ui.set_width(label_w());
                     ui.add_space(RULER_H);
                     label_row(ui, CLIP_H, |ui| {
                         ui.label(RichText::new("▶").color(theme::TEXT_FAINT));
@@ -364,14 +376,23 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                         });
                     });
                     for p in &paths {
-                        label_row(ui, ROW_H, |ui| {
-                            ui.label(RichText::new("◆").color(accent.base));
-                            ui.label(param_label(&settings, p)).on_hover_text(p);
+                        label_row(ui, row_h(), |ui| {
+                            let name = param_label(&settings, p);
+                            if theme::touch() {
+                                // Two finger-sized buttons follow: the name gets the rest.
+                                let w = ui.available_width() - 2.0 * 44.0 - 16.0;
+                                ui.allocate_ui(Vec2::new(w, row_h()), |ui| {
+                                    ui.set_width(w);
+                                    ui.add(egui::Label::new(name).truncate());
+                                });
+                            } else {
+                                ui.label(RichText::new("◆").color(accent.base));
+                                ui.label(name).on_hover_text(p);
+                            }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui
-                                        .small_button("✕")
+                                    if widgets::small_button(ui, "✕")
                                         .on_hover_text(t(
                                             "Rimuovi l'animazione",
                                             "Remove the animation",
@@ -380,8 +401,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                     {
                                         remove_track = Some(p.clone());
                                     }
-                                    if ui
-                                        .small_button("◆")
+                                    if widgets::small_button(ui, "◆")
                                         .on_hover_text(t(
                                             "Keyframe al fotogramma corrente",
                                             "Keyframe at the current frame",
@@ -394,7 +414,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                             );
                         });
                     }
-                    label_row(ui, ROW_H, |ui| {
+                    label_row(ui, row_h(), |ui| {
                         ui.menu_button(
                             RichText::new(t("+ Anima un parametro", "+ Animate a parameter"))
                                 .color(accent.text),
@@ -421,7 +441,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                     });
                 });
                 // Track area.
-                let rows_h = RULER_H + CLIP_H + ROW_H * (paths.len() + 1) as f32;
+                let rows_h = RULER_H + CLIP_H + row_h() * (paths.len() + 1) as f32;
                 egui::ScrollArea::horizontal()
                     .id_salt("tl-h")
                     .auto_shrink([false, true])
@@ -530,7 +550,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                 y,
                                 Stroke::new(1.0, Color32::from_rgb(0x1F, 0x1F, 0x26)),
                             );
-                            let cy = y + ROW_H / 2.0;
+                            let cy = y + row_h() / 2.0;
                             if let Some(t) = v.timeline.track(path) {
                                 // Value curve, normalised to the row.
                                 let (lo, hi) =
@@ -546,7 +566,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                                 .value_at(f as f64, v.timeline.interp)
                                                 .unwrap_or(lo);
                                             let ny = 1.0 - ((val - lo) / span) as f32;
-                                            Pos2::new(x_of(f), y + 6.0 + ny * (ROW_H - 12.0))
+                                            Pos2::new(x_of(f), y + 6.0 + ny * (row_h() - 12.0))
                                         })
                                         .collect();
                                     p.add(egui::Shape::line(
@@ -568,7 +588,10 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                         if on { theme::TEXT } else { accent.base },
                                         Stroke::new(1.0, theme::PANEL),
                                     ));
-                                    let hit = Rect::from_center_size(c, Vec2::splat(14.0));
+                                    let hit = Rect::from_center_size(
+                                        c,
+                                        Vec2::splat(if theme::touch() { 32.0 } else { 14.0 }),
+                                    );
                                     let kr = ui.interact(
                                         hit,
                                         ui.scope_id().with((path, k.frame)),
@@ -588,7 +611,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
                                     ));
                                 }
                             }
-                            y += ROW_H;
+                            y += row_h();
                         }
                         // Playhead.
                         let px = x_of(v.frame as f32);
@@ -641,7 +664,7 @@ fn tracks(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn label_row(ui: &mut egui::Ui, h: f32, add: impl FnOnce(&mut egui::Ui)) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(LABEL_W, h), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(label_w(), h), Sense::hover());
     ui.painter().hline(
         rect.x_range(),
         rect.top(),

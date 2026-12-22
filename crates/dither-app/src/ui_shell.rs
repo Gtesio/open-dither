@@ -7,6 +7,7 @@ use crate::widgets;
 use crate::{App, DialogTab};
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
 
+/// The top bar of the wide layouts (phones: `ui_phone`).
 pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
     let frame = egui::Frame::new()
         .fill(theme::PANEL)
@@ -50,12 +51,8 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                 // Menus.
                 let items = crate::commands::all();
                 ui.spacing_mut().item_spacing.x = 0.0;
-                if form == Form::Narrow {
-                    crate::commands::compact_menu(app, ui, &items);
-                } else {
-                    for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
-                        crate::commands::menu(app, ui, title, &items);
-                    }
+                for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
+                    crate::commands::menu(app, ui, title, &items);
                 }
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if form == Form::Wide {
@@ -63,16 +60,10 @@ pub fn top_bar(app: &mut App, ui: &mut egui::Ui) {
                 }
 
                 // Mode switch, centred in the remaining space.
-                let right_w = match form {
-                    Form::Wide => 470.0,
-                    Form::Medium => 200.0,
-                    Form::Narrow => 0.0,
-                };
+                let right_w = if form == Form::Wide { 470.0 } else { 200.0 };
                 let avail = ui.available_width() - right_w;
-                if form != Form::Narrow {
-                    ui.add_space((avail / 2.0 - 90.0).max(8.0));
-                }
-                mode_switch(app, ui, form);
+                ui.add_space((avail / 2.0 - 90.0).max(8.0));
+                mode_switch(app, ui, 76.0);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -125,14 +116,10 @@ fn file_label(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn mode_switch(app: &mut App, ui: &mut egui::Ui, form: Form) {
+/// Image / Video, each button `w` wide.
+pub fn mode_switch(app: &mut App, ui: &mut egui::Ui, w: f32) {
     let mut mode = u8::from(app.view_is_video());
     let before_mode = mode;
-    let (w, image) = if form == Form::Narrow {
-        (52.0, t("Foto", "Image"))
-    } else {
-        (76.0, t("Immagine", "Image"))
-    };
     egui::Frame::new()
         .fill(theme::APP_BG)
         .stroke(Stroke::new(1.0, theme::BORDER))
@@ -141,7 +128,7 @@ fn mode_switch(app: &mut App, ui: &mut egui::Ui, form: Form) {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.horizontal(|ui| {
-                mode_button(ui, &mut mode, 0, image, w).on_hover_text(t(
+                mode_button(ui, &mut mode, 0, t("Immagine", "Image"), w).on_hover_text(t(
                     "Lavora su un'immagine (con un video aperto: il fotogramma \
                             corrente)",
                     "Work on an image (with a video open: the current frame)",

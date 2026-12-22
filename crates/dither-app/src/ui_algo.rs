@@ -51,6 +51,10 @@ pub struct Browser {
     /// Where the window was dragged to; reset when it opens.
     pos: Option<egui::Pos2>,
     thumbs: Thumbs,
+    /// Phone strip: the chosen chip (none: the current algorithm's family) and the
+    /// algorithm it last scrolled to.
+    strip: Option<Filter>,
+    strip_seen: String,
 }
 
 impl Default for Browser {
@@ -64,6 +68,8 @@ impl Default for Browser {
             anchor: egui::Pos2::ZERO,
             pos: None,
             thumbs: Thumbs::default(),
+            strip: None,
+            strip_seen: String::new(),
         }
     }
 }
@@ -328,12 +334,140 @@ pub fn field(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(4.0);
 }
 
+/// Phone version of [`field`]: every algorithm one swipe away, previewed on the photo,
+/// without covering it. Chips choose the family; ⌕ opens the full browser.
+pub fn strip(app: &mut App, ui: &mut egui::Ui) {
+    const W: f32 = 96.0;
+    const H: f32 = W * THUMB_H as f32 / THUMB_W as f32;
+    let entries = catalog::entries();
+    let current = current_entry(&entries, &app.settings.algorithm);
+    let accent = app.accent;
+    // Woodcut has its own tool: its strip shows only its styles.
+    let woodcut = app.tool() == crate::Tool::Woodcut;
+    let cur_fam = current.map_or(Fam::ALL[0], |e| e.fam);
+    let shown = if woodcut {
+        Filter::Fam(Fam::Woodcut)
+    } else {
+        app.algo.strip.unwrap_or(Filter::Fam(cur_fam))
+    };
+    let mut search = false;
+    if !woodcut {
+        widgets::strip(ui, "algo-chips", |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            search = widgets::chip(ui, accent, false, "⌕").clicked();
+            let mut chips = vec![];
+            if !app.prefs.favorite_algorithms.is_empty() {
+                chips.push((Filter::Favorites, "★"));
+            }
+            if !app.prefs.recent_algorithms.is_empty() {
+                chips.push((Filter::Recent, t("Recenti", "Recent")));
+            }
+            chips.extend(
+                Fam::ALL
+                    .into_iter()
+                    .filter(|f| *f != Fam::Woodcut)
+                    .map(|f| (Filter::Fam(f), f.label())),
+            );
+            for (f, label) in chips {
+                if widgets::chip(ui, accent, f == shown, label).clicked() {
+                    app.algo.strip = Some(f);
+                }
+            }
+        });
+    }
+    let by_key = |keys: &[String]| -> Vec<&Entry> {
+        keys.iter()
+            .filter_map(|k| entries.iter().find(|e| entry_key(e) == *k))
+            .collect()
+    };
+    let cards: Vec<&Entry> = match shown {
+        Filter::Favorites => by_key(&app.prefs.favorite_algorithms),
+        Filter::Recent => by_key(&app.prefs.recent_algorithms),
+        Filter::Fam(f) => entries.iter().filter(|e| e.fam == f).collect(),
+        Filter::All => entries.iter().collect(),
+    };
+    let cur_key = current.map(entry_key);
+    let mut picked = None;
+    widgets::strip(ui, "algo-cards", |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for e in cards {
+            let key = entry_key(e);
+            let on = cur_key.as_ref() == Some(&key);
+            let (rect, r) = ui.allocate_exact_size(Vec2::new(W, H + 24.0), Sense::click());
+            let img = egui::Rect::from_min_size(rect.min, Vec2::new(W, H));
+            thumb(ui, app, &key, img);
+            if on {
+                ui.painter().rect_stroke(
+                    img,
+                    4.0,
+                    Stroke::new(2.5, accent.base),
+                    egui::StrokeKind::Inside,
+                );
+                if app.algo.strip_seen != key {
+                    app.algo.strip_seen.clone_from(&key);
+                    r.scroll_to_me(Some(egui::Align::Center));
+                }
+            }
+            let name = egui::Rect::from_min_max(img.left_bottom(), rect.max);
+            ui.painter()
+                .with_clip_rect(name.intersect(ui.clip_rect()))
+                .text(
+                    name.left_center() + Vec2::new(1.0, 1.0),
+                    egui::Align2::LEFT_CENTER,
+                    e.label,
+                    egui::FontId::proportional(12.0),
+                    if on { accent.text } else { theme::TEXT_2 },
+                );
+            if r.clicked() {
+                picked = Some(e);
+            }
+        }
+    });
+    if let Some(e) = picked {
+        app.algo.strip_seen = entry_key(e);
+        apply(app, e);
+        // Picking from the recent ones reorders them: stay where we are.
+        app.algo.strip = Some(shown);
+    }
+    if search {
+        open(app, egui::Pos2::ZERO);
+    }
+    ui.add_space(4.0);
+}
+
+fn thumb(ui: &egui::Ui, app: &App, key: &str, img: egui::Rect) {
+    let p = ui.painter();
+    match app.algo.thumbs.get(key) {
+        Some(t) => {
+            p.image(
+                t.id(),
+                img,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            p.rect_filled(img, 4.0, theme::APP_BG);
+            if app.source.is_some() {
+                p.text(
+                    img.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "…",
+                    egui::FontId::proportional(14.0),
+                    theme::TEXT_FAINT,
+                );
+            }
+        }
+    }
+}
+
 /// Opens the browser with its right edge next to `anchor` (top left of the field).
 pub fn open(app: &mut App, anchor: egui::Pos2) {
     app.algo.open = true;
     app.algo.anchor = anchor;
     app.algo.pos = None;
-    app.algo.focus_search = true;
+    // On a phone the keyboard would hide the thumbnails: only when asked for.
+    app.algo.focus_search = !theme::touch();
     app.algo.query.clear();
     app.algo.filter = if app.tool() == crate::Tool::Woodcut {
         Filter::Fam(Fam::Woodcut)
@@ -342,7 +476,7 @@ pub fn open(app: &mut App, anchor: egui::Pos2) {
     };
 }
 
-fn close(app: &mut App) {
+pub fn close(app: &mut App) {
     app.algo.open = false;
     if let Some(a) = app.algo.hover_restore.take() {
         app.settings.algorithm = a;
@@ -398,10 +532,16 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     // On small screens: as wide as the window, fewer cards per row.
     let screen = ctx.content_rect();
     let browser_w = BROWSER_W.min(screen.width() - 16.0);
-    let cols = (((browser_w - 28.0 + 8.0) / (CARD_W + 8.0)) as usize).clamp(1, 3);
+    let narrow = browser_w < BROWSER_W;
+    let cols = (((browser_w - 28.0 + 8.0) / (CARD_W + 8.0)) as usize).clamp(2, 3);
+    let card_w = if narrow {
+        ((browser_w - 30.0 + 8.0) / cols as f32 - 8.0).floor()
+    } else {
+        CARD_W
+    };
     let list_h = 430.0f32.min(screen.height() - 260.0).max(160.0);
-    let pos = if browser_w < BROWSER_W {
-        egui::pos2(8.0, 60.0)
+    let pos = if narrow || screen.height() < 480.0 {
+        screen.min + Vec2::splat(8.0)
     } else {
         app.algo.pos.unwrap_or_else(|| {
             egui::pos2(app.algo.anchor.x - BROWSER_W - 12.0, app.algo.anchor.y)
@@ -411,7 +551,8 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let area = egui::Area::new(egui::Id::NULL.with("algo-browser"))
         .order(egui::Order::Foreground)
         .movable(true)
-        .constrain(true)
+        .constrain_to(screen)
+        .default_size(screen.size())
         .current_pos(pos)
         .show(ctx, |ui| {
             egui::Frame::new()
@@ -426,7 +567,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                 })
                 .inner_margin(egui::Margin::same(14))
                 .show(ui, |ui| {
-                    ui.set_width(browser_w - 28.0);
+                    ui.set_width(browser_w - 30.0);
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 8.0);
                     ui.horizontal(|ui| {
                         ui.label(
@@ -448,11 +589,14 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 entries.len()
                             )
                         };
-                        ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
+                        if !narrow {
+                            ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_MUTED));
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .add(
                                     egui::Button::new(RichText::new("✕").color(theme::TEXT_MUTED))
+                                        .min_size(Vec2::splat(theme::hit(0.0)))
                                         .fill(Color32::TRANSPARENT)
                                         .stroke(Stroke::NONE),
                                 )
@@ -470,6 +614,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 "Search by name or family (e.g. \"lines\", \"bayer\")",
                             ))
                             .desired_width(f32::INFINITY)
+                            .align(egui::Align2::LEFT_CENTER)
                             .margin(egui::Margin::symmetric(10, 7)),
                     );
                     // Not in the frame of the click that opened the browser: egui drops
@@ -479,7 +624,14 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         app.algo.focus_search = false;
                     }
                     // Filter chips.
-                    ui.horizontal_wrapped(|ui| {
+                    let chips_row = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| {
+                        if theme::touch() {
+                            widgets::strip(ui, "browser-chips", add);
+                        } else {
+                            ui.horizontal_wrapped(add);
+                        }
+                    };
+                    chips_row(ui, &mut |ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                         let mut chips: Vec<(Filter, String)> = vec![
                             (Filter::All, t("Tutti", "All").into()),
@@ -499,24 +651,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         }
                         for (f, label) in chips {
                             let on = app.algo.filter == f;
-                            let b =
-                                egui::Button::new(RichText::new(label).size(12.0).color(if on {
-                                    accent.text
-                                } else {
-                                    theme::TEXT_2
-                                }))
-                                .fill(if on { accent.soft } else { theme::CONTROL })
-                                .stroke(Stroke::new(
-                                    1.0,
-                                    if on {
-                                        accent.base
-                                    } else {
-                                        theme::BORDER_STRONG
-                                    },
-                                ))
-                                .corner_radius(13)
-                                .min_size(Vec2::new(0.0, 26.0));
-                            if ui.add(b).clicked() {
+                            if widgets::chip(ui, accent, on, &label).clicked() {
                                 app.algo.filter = f;
                             }
                         }
@@ -547,6 +682,11 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                         picked = visible.first().copied();
                     }
 
+                    let list_h = if theme::touch() {
+                        (screen.bottom() - ui.cursor().top() - 30.0).max(120.0)
+                    } else {
+                        list_h
+                    };
                     egui::ScrollArea::vertical()
                         .max_height(list_h)
                         .auto_shrink([false, true])
@@ -604,6 +744,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                                 current.as_deref() == Some(key.as_str()),
                                                 favs.contains(&key),
                                                 &mut star,
+                                                card_w,
                                             );
                                             if ui.rect_contains_pointer(r.rect) {
                                                 hovered = Some(i);
@@ -616,6 +757,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
                                 }
                             }
                         });
+                    if theme::touch() {
+                        return;
+                    }
                     ui.label(
                         RichText::new(t(
                             "Passa sopra una miniatura per vederla sulla tela · clic o \
@@ -639,7 +783,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         return;
     }
     // Live preview of the hovered thumbnail (not in Video mode, where changes key frames).
-    let preview = hovered.filter(|_| !app.view_is_video());
+    let preview = hovered.filter(|_| !app.view_is_video() && !theme::touch());
     match preview {
         Some(i) => {
             let restore = app
@@ -672,9 +816,11 @@ fn card(
     current: bool,
     fav: bool,
     star: &mut Option<String>,
+    width: f32,
 ) -> egui::Response {
     let accent = app.accent;
-    let size = Vec2::new(CARD_W, THUMB_H as f32 + 34.0);
+    let img_h = (width - 10.0) * THUMB_H as f32 / THUMB_W as f32;
+    let size = Vec2::new(width, img_h + 41.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let key = entry_key(e);
     let p = ui.painter();
@@ -698,33 +844,9 @@ fn card(
     );
     let img = egui::Rect::from_min_size(
         rect.min + Vec2::new(5.0, 5.0),
-        Vec2::new(
-            CARD_W - 10.0,
-            THUMB_H as f32 - 10.0 * THUMB_H as f32 / THUMB_W as f32,
-        ),
+        Vec2::new(width - 10.0, img_h),
     );
-    match app.algo.thumbs.get(&key) {
-        Some(t) => {
-            p.image(
-                t.id(),
-                img,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-        None => {
-            p.rect_filled(img, 4.0, theme::APP_BG);
-            if app.source.is_some() {
-                p.text(
-                    img.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "…",
-                    egui::FontId::proportional(14.0),
-                    theme::TEXT_FAINT,
-                );
-            }
-        }
-    }
+    thumb(ui, app, &key, img);
     let name_y = img.bottom() + 14.0;
     let name = egui::Rect::from_min_max(
         egui::pos2(rect.left() + 8.0, name_y - 9.0),
@@ -742,10 +864,12 @@ fn card(
         theme::TEXT,
     );
     // Favourite star, on top of the card.
-    let srect =
-        egui::Rect::from_center_size(egui::pos2(rect.right() - 14.0, name_y), Vec2::splat(20.0));
+    let srect = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - 14.0, name_y),
+        Vec2::splat(if theme::touch() { 40.0 } else { 20.0 }),
+    );
     let sr = ui.interact(srect, ui.scope_id().with(("star", &key)), Sense::click());
-    let show = fav || ui.rect_contains_pointer(rect);
+    let show = fav || theme::touch() || ui.rect_contains_pointer(rect);
     if show {
         ui.painter().text(
             srect.center(),

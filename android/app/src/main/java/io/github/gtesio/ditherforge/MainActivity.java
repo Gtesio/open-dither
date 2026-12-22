@@ -2,14 +2,17 @@ package io.github.gtesio.ditherforge;
 
 import android.Manifest;
 import android.app.NativeActivity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Log;
@@ -36,7 +39,7 @@ public class MainActivity extends NativeActivity {
     private boolean pendingFolder;
     /** "key\npath\npath…" once the picker has answered; read by pollPicked. */
     private String answer;
-    /** System bars and cutout, in pixels: "left,top,right,bottom". */
+    /** System bars, cutout and keyboard, in pixels: "left,top,right,bottom". */
     private volatile String insets = "0,0,0,0";
 
     @Override
@@ -55,7 +58,8 @@ public class MainActivity extends NativeActivity {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets i = in.getInsets(
                         WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                l = i.left; t = i.top; r = i.right; b = i.bottom;
+                l = i.left; t = i.top; r = i.right;
+                b = Math.max(i.bottom, in.getInsets(WindowInsets.Type.ime()).bottom);
             } else {
                 l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
                 r = in.getSystemWindowInsetRight(); b = in.getSystemWindowInsetBottom();
@@ -63,6 +67,22 @@ public class MainActivity extends NativeActivity {
             insets = l + "," + t + "," + r + "," + b;
             return v.onApplyWindowInsets(in);
         });
+    }
+
+    /**
+     * The Rust event loop never returns and cannot start twice in a process, while
+     * NativeActivity.onDestroy waits for it: the app would hang. End the process, and
+     * start again if Android only wanted to recreate the activity. That happens for the
+     * changes a manifest cannot declare, such as new system colours from the wallpaper.
+     */
+    @Override
+    protected void onDestroy() {
+        if (isChangingConfigurations()) {
+            Log.i(TAG, "recreated: restarting");
+            startActivity(new Intent(this, RestartActivity.class));
+        }
+        Process.killProcess(Process.myPid());
+        super.onDestroy();
     }
 
     // --- Called from Rust ------------------------------------------------------------
@@ -109,9 +129,31 @@ public class MainActivity extends NativeActivity {
         return Environment.getExternalStoragePublicDirectory(kind).getAbsolutePath();
     }
 
-    /** System bars and cutout in pixels: "left,top,right,bottom". */
+    /** System bars, cutout and keyboard in pixels: "left,top,right,bottom". */
     public String insets() {
         return insets;
+    }
+
+    /** Back with nothing left to close: keep the app, and the work in it, alive. */
+    public void toBackground() {
+        runOnUiThread(() -> moveTaskToBack(true));
+    }
+
+    /** Adds an exported file to the gallery and opens the share sheet for it. */
+    public void shareFile(String path) {
+        MediaScannerConnection.scanFile(this, new String[] {path}, null, (p, uri) -> {
+            if (uri == null) {
+                Log.w(TAG, "share: not indexed: " + p);
+                return;
+            }
+            String type = getContentResolver().getType(uri);
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType(type != null ? type : "*/*")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(null, uri));
+            runOnUiThread(() -> startActivity(Intent.createChooser(send, null)));
+        });
     }
 
     /** The app's cache folder, used as TMPDIR. */

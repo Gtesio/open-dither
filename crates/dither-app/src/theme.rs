@@ -25,6 +25,24 @@ pub const TEXT_FAINT: Color32 = Color32::from_rgb(0x8E, 0x8A, 0x9B);
 pub const OK: Color32 = Color32::from_rgb(0x5F, 0xD3, 0x8A);
 pub const ERROR: Color32 = Color32::from_rgb(0xFF, 0x8E, 0x8E);
 
+/// Finger-sized controls and touch gestures: always on Android; on the desktop only
+/// with `DITHER_FORGE_TOUCH=1`, to try the phone interface (the mouse acts as a finger).
+pub fn touch() -> bool {
+    static TOUCH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TOUCH.get_or_init(|| {
+        cfg!(target_os = "android") || std::env::var_os("DITHER_FORGE_TOUCH").is_some()
+    })
+}
+
+/// Height of a control: 44 points for fingers, `mouse` otherwise.
+pub fn hit(mouse: f32) -> f32 {
+    if touch() {
+        mouse.max(44.0)
+    } else {
+        mouse
+    }
+}
+
 /// Accent presets offered in Settings (name, colour). The first is the default.
 /// Accent presets: (Italian name, English name, colour).
 pub const ACCENTS: [(&str, &str, Color32); 6] = [
@@ -174,15 +192,17 @@ pub fn install_fonts(ctx: &egui::Context) {
 pub fn apply(ctx: &egui::Context, accent: Accent) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.all_styles_mut(|style| {
+        let body = if touch() { 14.0 } else { 13.0 };
+        let small = if touch() { 12.0 } else { 11.0 };
         style.text_styles = [
             (
                 TextStyle::Small,
-                FontId::new(11.0, FontFamily::Proportional),
+                FontId::new(small, FontFamily::Proportional),
             ),
-            (TextStyle::Body, FontId::new(13.0, FontFamily::Proportional)),
+            (TextStyle::Body, FontId::new(body, FontFamily::Proportional)),
             (
                 TextStyle::Button,
-                FontId::new(13.0, FontFamily::Proportional),
+                FontId::new(body, FontFamily::Proportional),
             ),
             (TextStyle::Heading, FontId::new(17.0, display())),
             (
@@ -199,13 +219,15 @@ pub fn apply(ctx: &egui::Context, accent: Accent) {
         s.combo_width = 200.0;
         s.window_margin = egui::Margin::same(16);
         s.menu_margin = egui::Margin::same(6);
-        if cfg!(target_os = "android") {
-            // Finger-sized targets.
+        if touch() {
+            // Finger-sized targets. Lists scroll by dragging them, so the bar is only a
+            // thin position mark.
             s.item_spacing = egui::vec2(8.0, 8.0);
             s.button_padding = egui::vec2(12.0, 8.0);
-            s.interact_size.y = 36.0;
-            s.scroll = egui::style::ScrollStyle::solid();
-            s.scroll.bar_width = 8.0;
+            s.interact_size.y = hit(28.0);
+            s.icon_width = 22.0;
+            s.icon_width_inner = 13.0;
+            s.scroll = egui::style::ScrollStyle::thin();
         }
         style.interaction.selectable_labels = false;
         style.animation_time = 0.12;

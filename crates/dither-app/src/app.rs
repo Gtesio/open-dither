@@ -149,10 +149,22 @@ pub struct App {
     pub left_tab: crate::ui_chain::LeftTab,
     /// Layout for the current window width (see `ui_layout`).
     pub form: crate::ui_layout::Form,
-    /// Phone layout: the bottom sheet's tab and whether it is unfolded.
-    pub sheet_tab: crate::ui_layout::SheetTab,
+    /// Phone layout: the open tool and whether its panel is showing.
+    pub sheet_tab: crate::ui_phone::SheetTab,
     pub sheet_open: bool,
     pub sheet_height: Option<f32>,
+    /// Phone layout: the menu drawer is open.
+    pub menu_open: bool,
+    /// Phone layout: only the photo, no bars (tap it to go back).
+    pub immersive: bool,
+    /// Where the image was drawn last, to keep the point under the fingers still.
+    pub img_rect: egui::Rect,
+    pub touch: crate::ui_canvas::Touch,
+    /// Double tap on the photo: zoom there (or back to fit) next frame.
+    pub touch_zoom: Option<egui::Pos2>,
+    pub toast: crate::ui_canvas::Toast,
+    /// Last file exported, offered for sharing on Android.
+    pub last_export: Option<PathBuf>,
     /// Tablet portrait layout: the chain drawer is open.
     pub show_chain: bool,
     /// Effect being dragged in the chain panel.
@@ -289,7 +301,12 @@ impl App {
             remap_advanced: false,
             remap_dirty: false,
             tex_original: None,
-            compare: Compare::Split,
+            // With a finger, holding the photo shows the original.
+            compare: if theme::touch() {
+                Compare::Result
+            } else {
+                Compare::Split
+            },
             split: 0.5,
             zoom: None,
             fit_zoom: 1.0,
@@ -305,6 +322,13 @@ impl App {
             sheet_tab: Default::default(),
             sheet_open: true,
             sheet_height: None,
+            menu_open: false,
+            immersive: false,
+            img_rect: egui::Rect::NOTHING,
+            touch: Default::default(),
+            touch_zoom: None,
+            toast: Default::default(),
+            last_export: None,
             show_chain: false,
             chain_drag: None,
             looks: crate::looks::Looks::load(),

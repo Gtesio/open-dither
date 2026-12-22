@@ -148,7 +148,13 @@ fn step(ui: &mut egui::Ui, accent: Accent, s: Step) -> StepResponse {
     } else {
         Sense::click()
     };
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width(),
+            if theme::touch() { 52.0 } else { 44.0 },
+        ),
+        sense,
+    );
     let active = s.on.as_deref().is_none_or(|v| *v);
     let p = ui.painter();
     let (bg, bd) = if s.selected {
@@ -183,7 +189,7 @@ fn step(ui: &mut egui::Ui, accent: Accent, s: Step) -> StepResponse {
             theme::TEXT_FAINT
         },
     );
-    let text_w = rect.width() - 36.0 - if s.on.is_some() { 44.0 } else { 8.0 } - s.trailing;
+    let text_w = rect.width() - 36.0 - if s.on.is_some() { 52.0 } else { 8.0 } - s.trailing;
     let clip = egui::Rect::from_min_size(
         egui::pos2(rect.left() + 36.0, rect.top()),
         Vec2::new(text_w, rect.height()),
@@ -211,7 +217,11 @@ fn step(ui: &mut egui::Ui, accent: Accent, s: Step) -> StepResponse {
     if let Some(on) = s.on {
         let tr = egui::Rect::from_center_size(
             egui::pos2(rect.right() - 26.0, rect.center().y),
-            Vec2::new(32.0, 18.0),
+            if theme::touch() {
+                Vec2::new(48.0, 44.0)
+            } else {
+                Vec2::new(32.0, 18.0)
+            },
         );
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(tr));
         toggled = widgets::toggle(&mut c, accent, on)
@@ -458,12 +468,21 @@ fn chain(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(12.0);
     ui.label(
-        RichText::new(t(
-            "Clic su un passo: lo apre a destra. Trascina un effetto per cambiarne \
+        RichText::new(if theme::touch() {
+            t(
+                "Tocca un passo per aprirlo. Tieni premuto un effetto e trascinalo per \
+             cambiarne l'ordine, anche prima o dopo il dither.",
+                "Tap a step to open it. Hold an effect and drag it to change its order, also \
+             before or after the dither.",
+            )
+        } else {
+            t(
+                "Clic su un passo: lo apre a destra. Trascina un effetto per cambiarne \
              l'ordine, anche prima o dopo il dither.",
-            "Click a step to open it on the right. Drag an effect to change its order, \
+                "Click a step to open it on the right. Drag an effect to change its order, \
              also before or after the dither.",
-        ))
+            )
+        })
         .size(11.0)
         .color(theme::TEXT_FAINT),
     );
@@ -531,7 +550,7 @@ fn effect_rows(
             );
         }
         rows.push((i, stage, r.resp.rect));
-        if r.resp.drag_started() {
+        if widgets::picked_up(ui, &r.resp) {
             app.chain_drag = Some(i);
         }
         if r.resp.clicked() && !r.toggled {
@@ -657,8 +676,11 @@ fn looks(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let ctx = ui.ctx().clone();
-    save_button(app, ui);
-    ui.add_space(10.0);
+    // Phones: the looks first, saving at the end.
+    if !theme::touch() {
+        save_button(app, ui);
+        ui.add_space(10.0);
+    }
 
     // Favourite algorithms on the current settings (no effects, like the algorithm browser).
     let entries = catalog::entries();
@@ -750,15 +772,27 @@ fn looks(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(8.0);
     ui.label(
-        RichText::new(t(
-            "Clic: applica il look (Ctrl+Z per tornare indietro). Le stelle nel browser \
+        RichText::new(if theme::touch() {
+            t(
+                "Tocca un look per applicarlo; tieni premuto uno dei tuoi per eliminarlo.",
+                "Tap a look to apply it; hold one of yours to delete it.",
+            )
+        } else {
+            t(
+                "Clic: applica il look (Ctrl+Z per tornare indietro). Le stelle nel browser \
              degli algoritmi aggiungono i preferiti.",
-            "Click to apply a look (Ctrl+Z to go back). Stars in the algorithm browser add \
+                "Click to apply a look (Ctrl+Z to go back). Stars in the algorithm browser add \
              favourites.",
-        ))
+            )
+        })
         .size(11.0)
         .color(theme::TEXT_FAINT),
     );
+
+    if theme::touch() {
+        ui.add_space(8.0);
+        save_button(app, ui);
+    }
 
     match pick {
         Some(Pick::Look(s, name)) => {
@@ -788,7 +822,7 @@ struct Card<'a> {
     on: bool,
 }
 
-/// Two-column grid of look cards. Returns the clicked card, and whether "delete" was
+/// Grid of look cards. Returns the clicked card, and whether "delete" was
 /// picked from its menu (only with `deletable`).
 fn grid(
     ui: &mut egui::Ui,
@@ -797,14 +831,20 @@ fn grid(
     items: &[Card],
     deletable: bool,
 ) -> Option<(usize, bool)> {
-    let w = ((ui.available_width() - CARD_GAP) / 2.0).floor();
+    // Two per row in the side panel, more on phones, where the photo is right above.
+    let cols = if theme::touch() {
+        ((ui.available_width() / 104.0) as usize).max(2)
+    } else {
+        2
+    };
+    let w = ((ui.available_width() + CARD_GAP) / cols as f32 - CARD_GAP).floor();
     let th = (w * crate::ui_algo::THUMB_H as f32 / crate::ui_algo::THUMB_W as f32).round();
     let mut out = None;
-    for (row, pair) in items.chunks(2).enumerate() {
+    for (row, pair) in items.chunks(cols).enumerate() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = CARD_GAP;
             for (j, c) in pair.iter().enumerate() {
-                let i = row * 2 + j;
+                let i = row * cols + j;
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, th + 24.0), Sense::click());
                 let img = egui::Rect::from_min_size(rect.min, Vec2::new(w, th));
                 let p = ui.painter();

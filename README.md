@@ -27,14 +27,19 @@ The `sheet` example renders an image with every algorithm, which is handy to com
 
 The `latest` release includes `dither-forge-android.apk` (arm64, Android 8 or newer): open
 it on the device to install it (allow installs from your browser or file manager when
-asked). It is the same app with layouts for small screens: on phones the canvas sits
-above one sheet with the Adjust, Chain, Look and Timeline tabs (drag its grip to resize,
-tap a tab again to fold it); on upright tablets the chain opens from the ▤ button. Pinch
-to zoom, drag with two fingers to pan.
+asked). It is the same app with layouts for small screens. On upright tablets the chain
+opens from the ▤ button; pinch to zoom, drag with two fingers to pan.
 
 Files are opened through the system picker (copied into the app's cache first).
 Exports and saves need no picker: images go to `Pictures/Dither Forge`, videos to
 `Movies/Dither Forge`, presets, palettes and projects to `Documents/Dither Forge`.
+
+On a phone, tools sit in a bar at the bottom (on the right in landscape) and open one panel
+each. On the photo: hold for the original, tap to hide the controls, double tap or pinch to
+zoom. On a slider: drag from anywhere, tap beside the handle for one step, double tap the
+handle to reset, tap the number to type. To try this interface on a computer, start the
+desktop app with `DITHER_FORGE_TOUCH=1` and make the window narrow.
+
 Video works as on desktop: ffmpeg and ffprobe, built for Android with x264 by
 `packaging/build-ffmpeg-android.sh`, ship inside the APK. Build instructions are in
 `android/README.md`.

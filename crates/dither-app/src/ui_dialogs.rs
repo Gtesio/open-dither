@@ -4,6 +4,7 @@ use crate::batch::{BatchJob, FileState};
 use crate::files;
 use crate::i18n::t;
 use crate::theme;
+use crate::ui_layout::Form;
 use crate::widgets;
 use crate::{logging, App, DialogTab, ExportFormat, Tool};
 use dither_core::export::{svg_of, SvgColors};
@@ -32,7 +33,7 @@ fn import_report(app: &mut App, ctx: &egui::Context) {
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .min_width(420.0)
+        .min_width(420.0f32.min(ctx.content_rect().width() - 40.0))
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .show(ctx, |ui| {
             ui.label(t(
@@ -63,7 +64,7 @@ fn crash_notice(app: &mut App, ctx: &egui::Context) {
     .open(&mut open)
     .collapsible(false)
     .resizable(false)
-    .min_width(470.0)
+    .min_width(470.0f32.min(ctx.content_rect().width() - 40.0))
     .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
     .show(ctx, |ui| {
         ui.label(t(
@@ -133,6 +134,7 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
                             if ui
                                 .add(
                                     egui::Button::new(RichText::new("✕").size(14.0))
+                                        .min_size(Vec2::splat(theme::hit(0.0)))
                                         .fill(Color32::TRANSPARENT)
                                         .stroke(Stroke::NONE),
                                 )
@@ -144,12 +146,23 @@ fn export_dialog(app: &mut App, ctx: &egui::Context) {
                     });
                 });
             widgets::separator(ui);
+            let phone = app.form == Form::Narrow;
+            // On phones the button stays in reach below the options.
+            let foot = phone && app.dialog_tab == DialogTab::Export && app.source.is_some();
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
+                .max_height(ui.available_height() - if foot { 76.0 } else { 0.0 })
                 .show(ui, |ui| match app.dialog_tab {
                     DialogTab::Export => export_tab(app, ui),
                     DialogTab::Batch => batch_tab(app, ui, ctx),
                 });
+            if foot {
+                widgets::separator(ui);
+                egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                    ui.spacing_mut().interact_size.y = 50.0;
+                    ui.vertical_centered_justified(|ui| export_action(app, ui));
+                });
+            }
         });
     if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         app.show_dialog = false;
@@ -227,6 +240,10 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
         let pad = if stacked { 14 } else { 20 };
         egui::Frame::new().inner_margin(pad).show(ui, |ui| {
             ui.set_width(if stacked { ui.available_width() } else { 500.0 });
+            if app.form == Form::Narrow {
+                ui.vertical_centered(|ui| result_image(app, ui));
+                ui.add_space(6.0);
+            }
             ui.vertical(|ui| {
                 format_grid(app, ui, video, available);
                 ui.add_space(10.0);
@@ -251,6 +268,7 @@ fn export_tab(app: &mut App, ui: &mut egui::Ui) {
                         egui::TextEdit::singleline(&mut app.export_path)
                             .desired_width((ui.available_width() - 90.0).min(400.0))
                             .font(egui::TextStyle::Monospace)
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text(t("Scegli un percorso…", "Choose a path…")),
                     );
                     if ui.button(t("Sfoglia…", "Browse…")).clicked() {
@@ -286,14 +304,37 @@ fn format_grid(
     available: impl Fn(ExportFormat) -> bool,
 ) {
     ui.label(RichText::new(t("Formato", "Format")).family(theme::strong()));
-    let cols = (((ui.available_width() + 8.0) / 164.0) as usize).clamp(1, 3);
+    let phone = app.form == Form::Narrow;
+    let cols = if phone {
+        3
+    } else {
+        (((ui.available_width() + 8.0) / 164.0) as usize).clamp(1, 3)
+    };
+    let card = if phone {
+        Vec2::new(((ui.available_width() + 8.0) / 3.0 - 8.0).floor(), 48.0)
+    } else {
+        Vec2::new(156.0, 68.0)
+    };
+    // Phones show only what can be picked now: there is no hover to explain the rest.
+    let shown = formats().into_iter().filter(|f| !phone || available(f.0));
     egui::Grid::new("fmts").spacing([8.0, 8.0]).show(ui, |ui| {
-        for (i, (fmt, name, sub)) in formats().into_iter().enumerate() {
+        for (i, (fmt, name, sub)) in shown.enumerate() {
             let enabled = available(fmt);
             let r = ui
                 .add_enabled_ui(enabled, |ui| {
                     let on = fmt == app.export_format;
-                    widgets::card(ui, app.accent, on, Vec2::new(156.0, 68.0), |ui, fg| {
+                    widgets::card(ui, app.accent, on, card, |ui, fg| {
+                        if phone {
+                            ui.centered_and_justified(|ui| {
+                                ui.label(
+                                    RichText::new(name)
+                                        .family(theme::display())
+                                        .size(15.0)
+                                        .color(fg),
+                                );
+                            });
+                            return;
+                        }
                         ui.vertical(|ui| {
                             ui.add_space(14.0);
                             ui.label(
@@ -461,11 +502,10 @@ fn format_options(app: &mut App, ui: &mut egui::Ui) {
 
 /// Preview, output size, progress and the export button.
 fn preview_panel(app: &mut App, ui: &mut egui::Ui, video: bool, (w, h): (u32, u32)) {
-    ui.label(RichText::new(t("Anteprima", "Preview")).family(theme::strong()));
-    if let Some(tex) = app.tex_result.as_ref().or(app.tex_original.as_ref()) {
-        let s = tex.resolution_vec2();
-        let k = (260.0 / s.x).min(180.0 / s.y);
-        ui.add(egui::Image::new((tex.id(), s * k)).corner_radius(8));
+    let phone = app.form == Form::Narrow;
+    if !phone {
+        ui.label(RichText::new(t("Anteprima", "Preview")).family(theme::strong()));
+        result_image(app, ui);
     }
     match app.export_format {
         ExportFormat::Txt => {
@@ -492,12 +532,39 @@ fn preview_panel(app: &mut App, ui: &mut egui::Ui, video: bool, (w, h): (u32, u3
             kv(ui, t("Fotogramma", "Frame"), &format!("{}", v.frame + 1));
         }
     }
+    if !phone {
+        let running = export_running(app);
+        ui.add_space(if running { 20.0 } else { 120.0 });
+        export_action(app, ui);
+    }
+}
+
+fn result_image(app: &App, ui: &mut egui::Ui) {
+    if let Some(tex) = app.tex_result.as_ref().or(app.tex_original.as_ref()) {
+        let s = tex.resolution_vec2();
+        let k = (260.0 / s.x).min(180.0 / s.y);
+        ui.add(egui::Image::new((tex.id(), s * k)).corner_radius(8));
+    }
+}
+
+/// A video export is being written.
+fn export_running(app: &App) -> bool {
+    app.video
+        .as_ref()
+        .and_then(|v| v.export.as_ref())
+        .is_some_and(|p| !p.lock().unwrap().finished)
+}
+
+/// The export button, or the progress of the running export.
+fn export_action(app: &mut App, ui: &mut egui::Ui) {
+    let video = app.view_is_video();
     let progress = app.video.as_ref().and_then(|v| v.export.clone());
     let running = progress
         .as_ref()
         .is_some_and(|p| !p.lock().unwrap().finished);
-    ui.add_space(if running { 20.0 } else { 120.0 });
-    if let Some(p) = progress {
+    let phone = app.form == Form::Narrow;
+    // Phones: one button in this place, no history of the last export.
+    if let Some(p) = progress.filter(|_| running || !phone) {
         let mut g = p.lock().unwrap();
         if !g.finished {
             let frac = g.done as f32 / g.total.max(1) as f32;
@@ -506,6 +573,7 @@ fn preview_panel(app: &mut App, ui: &mut egui::Ui, video: bool, (w, h): (u32, u3
                     .text(format!("{} / {}", g.done, g.total))
                     .fill(app.accent.base),
             );
+            ui.spacing_mut().interact_size.y = 28.0;
             if widgets::secondary(ui, t("Annulla esportazione", "Cancel export")).clicked() {
                 g.cancel = true;
             }
@@ -642,10 +710,35 @@ pub(crate) fn export_to(app: &mut App, path: PathBuf) {
     app.status = match result {
         Ok(()) => {
             app.export_path = path.display().to_string();
-            crate::trf!("Esportato {}", "Exported {}", path.display())
+            if app.form == Form::Narrow {
+                // Back to the photo, where the message (and Share) shows.
+                app.show_dialog = false;
+                app.last_export = Some(path.clone());
+            }
+            crate::trf!("Esportato {}", "Exported {}", shown_path(&path))
         }
         Err(e) => crate::trf!("Esportazione non riuscita: {e}", "Export failed: {e}"),
     };
+}
+
+/// What to call an exported file: on phones the folder and name are enough.
+fn shown_path(path: &std::path::Path) -> String {
+    let short = || {
+        let name = path.file_name()?.to_string_lossy();
+        let dir = path.parent()?.file_name()?.to_string_lossy();
+        Some(format!("{dir}/{name}"))
+    };
+    if theme::touch() { short() } else { None }.unwrap_or_else(|| path.display().to_string())
+}
+
+/// Hand the last exported file to another app.
+pub(crate) fn share(app: &mut App) {
+    if let Some(p) = app.last_export.take() {
+        #[cfg(target_os = "android")]
+        crate::android::share(&p);
+        #[cfg(not(target_os = "android"))]
+        log::debug!("nothing to share {} with", p.display());
+    }
 }
 
 fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -666,7 +759,8 @@ fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
             .as_ref()
             .is_some_and(|b| !b.progress.lock().map(|p| p.finished).unwrap_or(true));
         ui.add_enabled_ui(!running, |ui| {
-            ui.columns(2, |c| {
+            let cols = if app.form == Form::Narrow { 1 } else { 2 };
+            ui.columns(cols, |c| {
                 let (input, output) = (&mut app.batch_input, &mut app.batch_output);
                 folder_field(
                     &mut c[0],
@@ -675,7 +769,7 @@ fn batch_tab(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
                     false,
                 );
                 folder_field(
-                    &mut c[1],
+                    &mut c[cols - 1],
                     t("Cartella di destinazione", "Output folder"),
                     output,
                     true,
@@ -850,207 +944,215 @@ fn folder_field(ui: &mut egui::Ui, label: &str, dir: &mut Option<PathBuf>, outpu
 
 fn settings(app: &mut App, ctx: &egui::Context) {
     let mut open = true;
-    egui::Window::new(t("Impostazioni", "Settings"))
+    let screen = ctx.content_rect().size();
+    let mut window = egui::Window::new(t("Impostazioni", "Settings"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .default_width(440.0)
-        .show(ctx, |ui| {
-            ui.label(RichText::new(t("Lingua", "Language")).family(theme::strong()));
-            let mut lang = crate::i18n::current();
-            if widgets::segmented(
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO);
+    window = if app.form == Form::Narrow {
+        // The whole screen, minus the title and margins.
+        window
+            .fixed_size(screen - Vec2::new(36.0, 94.0))
+            .vscroll(true)
+    } else {
+        window
+            .default_width(440.0)
+            .max_height(screen.y - 80.0)
+            .vscroll(theme::touch())
+    };
+    window.show(ctx, |ui| {
+        ui.label(RichText::new(t("Lingua", "Language")).family(theme::strong()));
+        let mut lang = crate::i18n::current();
+        if widgets::segmented(
+            ui,
+            &mut lang,
+            &[
+                (crate::i18n::Lang::Italian, "Italiano"),
+                (crate::i18n::Lang::English, "English"),
+            ],
+        ) {
+            crate::i18n::set(lang);
+            app.prefs.language = Some(lang);
+            app.prefs.save();
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("Aspetto", "Appearance")).family(theme::strong()));
+        ui.label(RichText::new(t("Colore d'accento", "Accent colour")).color(theme::TEXT_MUTED));
+        let mut pick = None;
+        ui.horizontal(|ui| {
+            for (it, en, c) in theme::ACCENTS {
+                let name = t(it, en);
+                let (rect, r) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
+                ui.painter().circle_filled(rect.center(), 13.0, c);
+                if app.accent.base == c {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 15.0, Stroke::new(2.0, theme::TEXT));
+                }
+                if r.on_hover_text(name).clicked() {
+                    pick = Some(c);
+                }
+            }
+            let mut custom = app.accent.base;
+            if egui::color_picker::color_edit_button_srgba(
                 ui,
-                &mut lang,
-                &[
-                    (crate::i18n::Lang::Italian, "Italiano"),
-                    (crate::i18n::Lang::English, "English"),
-                ],
-            ) {
-                crate::i18n::set(lang);
-                app.prefs.language = Some(lang);
-                app.prefs.save();
+                &mut custom,
+                egui::color_picker::Alpha::Opaque,
+            )
+            .changed()
+            {
+                pick = Some(custom);
             }
-            ui.add_space(10.0);
-            ui.label(RichText::new(t("Aspetto", "Appearance")).family(theme::strong()));
-            ui.label(
-                RichText::new(t("Colore d'accento", "Accent colour")).color(theme::TEXT_MUTED),
-            );
-            let mut pick = None;
-            ui.horizontal(|ui| {
-                for (it, en, c) in theme::ACCENTS {
-                    let name = t(it, en);
-                    let (rect, r) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
-                    ui.painter().circle_filled(rect.center(), 13.0, c);
-                    if app.accent.base == c {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            15.0,
-                            Stroke::new(2.0, theme::TEXT),
-                        );
-                    }
-                    if r.on_hover_text(name).clicked() {
-                        pick = Some(c);
-                    }
-                }
-                let mut custom = app.accent.base;
-                if egui::color_picker::color_edit_button_srgba(
-                    ui,
-                    &mut custom,
-                    egui::color_picker::Alpha::Opaque,
+        });
+        if let Some(c) = pick {
+            app.set_accent(ctx, c);
+        }
+        ui.add_space(12.0);
+        ui.label(RichText::new("Video").family(theme::strong()));
+        let ok = *app.ffmpeg_ok.get_or_insert_with(crate::video_io::available);
+        ui.horizontal_wrapped(|ui| {
+            let (col, txt) = if ok {
+                (
+                    theme::OK,
+                    t(
+                        "ffmpeg trovato: puoi aprire ed esportare video",
+                        "ffmpeg found: you can open and export videos",
+                    ),
                 )
-                .changed()
-                {
-                    pick = Some(custom);
-                }
-            });
-            if let Some(c) = pick {
-                app.set_accent(ctx, c);
+            } else {
+                (
+                    theme::ERROR,
+                    t(
+                        "ffmpeg non trovato: serve per i video",
+                        "ffmpeg not found: needed for videos",
+                    ),
+                )
+            };
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, col);
+            ui.label(txt);
+            if widgets::small_button(ui, t("Ricontrolla", "Check again")).clicked() {
+                app.ffmpeg_ok = None;
             }
-            ui.add_space(12.0);
-            ui.label(RichText::new("Video").family(theme::strong()));
-            let ok = *app.ffmpeg_ok.get_or_insert_with(crate::video_io::available);
-            ui.horizontal(|ui| {
-                let (col, txt) = if ok {
-                    (
-                        theme::OK,
-                        t(
-                            "ffmpeg trovato: puoi aprire ed esportare video",
-                            "ffmpeg found: you can open and export videos",
-                        ),
-                    )
-                } else {
-                    (
-                        theme::ERROR,
-                        t(
-                            "ffmpeg non trovato: serve per i video",
-                            "ffmpeg not found: needed for videos",
-                        ),
-                    )
-                };
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, col);
-                ui.label(txt);
-                if ui.small_button(t("Ricontrolla", "Check again")).clicked() {
-                    app.ffmpeg_ok = None;
-                }
-            });
-            if ok {
-                ui.label(
-                    RichText::new(crate::video_io::location())
-                        .small()
-                        .color(theme::TEXT_MUTED),
-                );
-            }
-            let cache_changed = ui.horizontal(|ui| {
-                let a = ui
-                    .checkbox(
-                        &mut app.prefs.preview_cache,
-                        t("Anteprima video in memoria", "Video preview in memory"),
-                    )
-                    .on_hover_text(t(
-                        "Elabora in anticipo i fotogrammi dell'anteprima, così la riproduzione \
+        });
+        if ok {
+            ui.label(
+                RichText::new(crate::video_io::location())
+                    .small()
+                    .color(theme::TEXT_MUTED),
+            );
+        }
+        let cache_changed = ui.horizontal_wrapped(|ui| {
+            let a = ui
+                .checkbox(
+                    &mut app.prefs.preview_cache,
+                    t("Anteprima video in memoria", "Video preview in memory"),
+                )
+                .on_hover_text(t(
+                    "Elabora in anticipo i fotogrammi dell'anteprima, così la riproduzione \
                         va a velocità piena. L'esportazione resta a piena qualità.",
-                        "Processes preview frames ahead so playback runs at full speed. \
+                    "Processes preview frames ahead so playback runs at full speed. \
                         Export stays at full quality.",
-                    ));
-                ui.label(RichText::new(t("limite", "limit")).color(theme::TEXT_MUTED));
-                let b = ui.add(
-                    egui::DragValue::new(&mut app.prefs.preview_cache_mb)
-                        .range(128..=16384)
-                        .speed(16)
-                        .suffix(" MB"),
-                );
-                a.changed() || b.changed()
-            });
-            if cache_changed.inner {
-                app.prefs.save();
-            }
-            if !ok {
-                ui.label(
-                    RichText::new(t(
-                        "Installa ffmpeg (Linux: dal gestore pacchetti; Windows: \
+                ));
+            ui.label(RichText::new(t("limite", "limit")).color(theme::TEXT_MUTED));
+            let b = ui.add(
+                egui::DragValue::new(&mut app.prefs.preview_cache_mb)
+                    .range(128..=16384)
+                    .speed(16)
+                    .suffix(" MB"),
+            );
+            a.changed() || b.changed()
+        });
+        if cache_changed.inner {
+            app.prefs.save();
+        }
+        if !ok {
+            ui.label(
+                RichText::new(t(
+                    "Installa ffmpeg (Linux: dal gestore pacchetti; Windows: \
                             ffmpeg.exe e ffprobe.exe nella cartella dell'app o nel \
                             PATH), oppure indica la cartella con la variabile \
                             DITHER_FORGE_FFMPEG.",
-                        "Install ffmpeg (Linux: from the package manager; Windows: \
+                    "Install ffmpeg (Linux: from the package manager; Windows: \
                             ffmpeg.exe and ffprobe.exe in the app folder or on the \
                             PATH), or point the DITHER_FORGE_FFMPEG variable at its \
                             folder.",
-                    ))
-                    .small()
-                    .color(theme::TEXT_MUTED),
-                );
-            }
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(t("Log e diagnostica", "Log and diagnostics"))
-                    .family(theme::strong()),
-            );
-            let mut changed = false;
-            ui.horizontal(|ui| {
-                ui.label(t(
-                    "Scrivi un file di log (per il debug)",
-                    "Write a log file (for debugging)",
-                ));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    changed |= widgets::toggle(ui, app.accent, &mut app.prefs.logging).changed();
-                });
-            });
-            ui.add_enabled_ui(app.prefs.logging, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(t("Livello", "Level"));
-                    egui::ComboBox::from_id_salt("lvl")
-                        .selected_text(&app.prefs.log_level)
-                        .show_ui(ui, |ui| {
-                            for l in ["error", "warn", "info", "debug", "trace"] {
-                                changed |= ui
-                                    .selectable_value(&mut app.prefs.log_level, l.to_string(), l)
-                                    .changed();
-                            }
-                        });
-                });
-            });
-            if changed {
-                app.prefs.save();
-                if let Err(e) = logging::set_level(app.prefs.level()) {
-                    app.status = crate::trf!(
-                        "Impossibile avviare il log: {e}",
-                        "Can't start the log: {e}"
-                    );
-                }
-            }
-            if let Some(dir) = logging::log_dir() {
-                ui.label(
-                    RichText::new(crate::trf!(
-                        "Cartella log: {}",
-                        "Log folder: {}",
-                        dir.display()
-                    ))
-                    .small()
-                    .color(theme::TEXT_MUTED),
-                );
-            }
-            if let Some(dir) = logging::crash_dir() {
-                ui.label(
-                    RichText::new(crate::trf!(
-                        "Report di crash (sempre salvati): {}",
-                        "Crash reports (always saved): {}",
-                        dir.display()
-                    ))
-                    .small()
-                    .color(theme::TEXT_MUTED),
-                );
-            }
-            ui.label(
-                RichText::new(t(
-                    "Puoi anche avviare l'app con --log oppure --log=trace.",
-                    "You can also start the app with --log or --log=trace.",
                 ))
                 .small()
                 .color(theme::TEXT_MUTED),
             );
+        }
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new(t("Log e diagnostica", "Log and diagnostics")).family(theme::strong()),
+        );
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(t(
+                "Scrivi un file di log (per il debug)",
+                "Write a log file (for debugging)",
+            ));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                changed |= widgets::toggle(ui, app.accent, &mut app.prefs.logging).changed();
+            });
         });
+        ui.add_enabled_ui(app.prefs.logging, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(t("Livello", "Level"));
+                egui::ComboBox::from_id_salt("lvl")
+                    .selected_text(&app.prefs.log_level)
+                    .show_ui(ui, |ui| {
+                        for l in ["error", "warn", "info", "debug", "trace"] {
+                            changed |= ui
+                                .selectable_value(&mut app.prefs.log_level, l.to_string(), l)
+                                .changed();
+                        }
+                    });
+            });
+        });
+        if changed {
+            app.prefs.save();
+            if let Err(e) = logging::set_level(app.prefs.level()) {
+                app.status = crate::trf!(
+                    "Impossibile avviare il log: {e}",
+                    "Can't start the log: {e}"
+                );
+            }
+        }
+        if let Some(dir) = logging::log_dir() {
+            ui.label(
+                RichText::new(crate::trf!(
+                    "Cartella log: {}",
+                    "Log folder: {}",
+                    dir.display()
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+        }
+        if let Some(dir) = logging::crash_dir() {
+            ui.label(
+                RichText::new(crate::trf!(
+                    "Report di crash (sempre salvati): {}",
+                    "Crash reports (always saved): {}",
+                    dir.display()
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+        }
+        if theme::touch() {
+            return;
+        }
+        ui.label(
+            RichText::new(t(
+                "Puoi anche avviare l'app con --log oppure --log=trace.",
+                "You can also start the app with --log or --log=trace.",
+            ))
+            .small()
+            .color(theme::TEXT_MUTED),
+        );
+    });
     if !open {
         app.show_settings = false;
     }

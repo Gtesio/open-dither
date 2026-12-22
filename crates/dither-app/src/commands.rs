@@ -296,28 +296,53 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui, title: &str, items: &[Item]) {
     }
 }
 
-/// One menu button holding the File, Edit and View menus (phone layout).
-pub fn compact_menu(app: &mut App, ui: &mut egui::Ui, items: &[Item]) {
-    let r = ui.add(
-        egui::Button::new(RichText::new("☰").size(17.0).color(theme::TEXT_2))
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::NONE)
-            .min_size(Vec2::splat(36.0)),
-    );
+/// Every menu in one list with finger-sized rows (phone layout). Returns the pick.
+pub fn phone_menu(app: &mut App, ui: &mut egui::Ui) -> Option<Cmd> {
+    let items = all();
     let mut picked = None;
-    egui::Popup::menu(&r).width(240.0).show(|ui| {
-        for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
-            ui.menu_button(title, |ui| {
-                ui.set_min_width(260.0);
-                if let Some(c) = menu_items(app, ui, title, items) {
-                    picked = Some(c);
-                }
-            });
+    for title in [t("File", "File"), t("Modifica", "Edit"), t("Vista", "View")] {
+        crate::widgets::overline(ui, title);
+        for it in items.iter().filter(|it| it.group == title) {
+            // On the top bar already.
+            if matches!(it.cmd, Cmd::Undo | Cmd::Redo | Cmd::Compare(_)) {
+                continue;
+            }
+            let on = matches!(it.cmd, Cmd::Quality(q) if app.quality == q);
+            let enabled = enabled(app, it.cmd);
+            let (rect, r) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), egui::Sense::click());
+            if on || (enabled && r.is_pointer_button_down_on()) {
+                ui.painter().rect_filled(rect, 8.0, theme::ACTIVE);
+            }
+            ui.painter().text(
+                rect.left_center() + Vec2::new(8.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                &it.label,
+                egui::FontId::proportional(14.0),
+                if enabled {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_FAINT.gamma_multiply(0.6)
+                },
+            );
+            if enabled && r.clicked() {
+                picked = Some(it.cmd);
+            }
         }
-    });
-    if let Some(c) = picked {
-        run(app, c);
+        ui.add_space(6.0);
     }
+    crate::widgets::overline(ui, t("Altro", "More"));
+    if ui
+        .add(
+            egui::Button::new(t("⌕  Cerca un comando…", "⌕  Search commands…"))
+                .min_size(Vec2::new(ui.available_width(), 44.0)),
+        )
+        .clicked()
+    {
+        app.menu_open = false;
+        app.palette.toggle();
+    }
+    picked
 }
 
 fn menu_items(app: &App, ui: &mut egui::Ui, title: &str, items: &[Item]) -> Option<Cmd> {
@@ -461,6 +486,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                                 "Search commands, effects, algorithms…",
                             ))
                             .desired_width(f32::INFINITY)
+                            .align(egui::Align2::LEFT_CENTER)
                             .margin(egui::Margin::symmetric(10, 8)),
                     );
                     if app.palette.query != before {
@@ -487,7 +513,7 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                                 let it = &items[*i];
                                 let sel = row == app.palette.selected;
                                 let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 30.0),
+                                    Vec2::new(ui.available_width(), theme::hit(30.0)),
                                     egui::Sense::click(),
                                 );
                                 if sel || resp.hovered() {
@@ -525,6 +551,9 @@ pub fn palette_window(app: &mut App, ctx: &egui::Context) {
                                 }
                             }
                         });
+                    if theme::touch() {
+                        return;
+                    }
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(t(
