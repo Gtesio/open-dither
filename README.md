@@ -151,6 +151,9 @@ statically). `ffmpeg.exe` and `ffprobe.exe` for video are included.
 | Shapes | images for custom shapes; theme codes (text) | theme codes |
 | Batch | a folder of images | PNG or SVG per image |
 
+The work in progress is saved on its own after each change and reopened at the next start
+(Settings → «Pick up the last work at start»; File → New project starts over).
+
 Everything is saved as plain files: projects and presets are readable JSON, and the
 project stores the source path (relative when it sits next to the project) rather than
 a copy of the media. A blank canvas is stored as its size and colour.

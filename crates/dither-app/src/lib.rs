@@ -6,6 +6,7 @@
 #[cfg(target_os = "android")]
 pub mod android;
 mod app;
+mod autosave;
 mod batch;
 mod catalog;
 mod commands;
@@ -67,8 +68,9 @@ pub fn run(mut options: eframe::NativeOptions, initial: Option<PathBuf>) -> efra
             theme::install_fonts(&cc.egui_ctx);
             files::init(&cc.egui_ctx);
             let mut app = App::new(&cc.egui_ctx, prefs);
-            if let Some(path) = initial {
-                app.open_path(&cc.egui_ctx, path);
+            match initial {
+                Some(path) => app.open_path(&cc.egui_ctx, path),
+                None => app.restore_session(&cc.egui_ctx),
             }
             Ok(Box::new(app))
         }),
@@ -148,6 +150,7 @@ impl eframe::App for App {
             self.request();
         }
         self.commit_history(&ctx);
+        self.autosave(&ctx);
         self.log_status();
     }
 }

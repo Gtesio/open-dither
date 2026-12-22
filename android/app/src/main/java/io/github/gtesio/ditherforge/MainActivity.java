@@ -22,6 +22,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -193,7 +195,7 @@ public class MainActivity extends NativeActivity {
         // Copy off the UI thread: videos can be large.
         new Thread(() -> {
             List<String> paths = new ArrayList<>();
-            File dir = new File(getCacheDir(), "picked/" + System.currentTimeMillis());
+            File dir = new File(pickedDir(), Long.toString(System.currentTimeMillis()));
             try {
                 if (folder && !uris.isEmpty()) {
                     paths.add(copyTree(uris.get(0), dir).getAbsolutePath());
@@ -266,15 +268,32 @@ public class MainActivity extends NativeActivity {
         return fallback;
     }
 
-    /** Drops picked copies older than a few days. */
+    /** Copies of picked files. Not in the cache, which Android may empty at any time. */
+    private File pickedDir() {
+        return new File(getNoBackupFilesDir(), "picked");
+    }
+
+    /** The autosaved work (autosave.rs), which names the file it is about. */
+    private String session() {
+        try {
+            return new String(Files.readAllBytes(
+                    new File(getFilesDir(), "data/session.json").toPath()), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Drops picked copies older than a few days, except the one in use. */
     private void cleanPicked() {
-        File[] old = new File(getCacheDir(), "picked").listFiles();
+        File[] old = pickedDir().listFiles();
         if (old == null) {
             return;
         }
         long now = System.currentTimeMillis();
+        String session = session();
         for (File f : old) {
-            if (now - f.lastModified() > KEEP_PICKED_MS) {
+            if (now - f.lastModified() > KEEP_PICKED_MS
+                    && !session.contains("/picked/" + f.getName() + "/")) {
                 delete(f);
             }
         }

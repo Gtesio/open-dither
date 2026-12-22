@@ -16,6 +16,7 @@ fn main() -> eframe::Result {
     let initial = std::env::args_os()
         .skip(1)
         .find(|a| !a.to_string_lossy().starts_with("--"))
-        .map(PathBuf::from);
+        // Absolute, as the work is reopened later from any folder.
+        .map(|a| std::path::absolute(&a).unwrap_or(PathBuf::from(a)));
     dither_app::run(options, initial)
 }

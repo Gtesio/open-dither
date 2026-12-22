@@ -57,6 +57,11 @@ adb shell pidof $PKG && echo "SMOKE: alive after Back" || { echo "SMOKE: gone af
 adb shell am start -W -n $PKG/.MainActivity
 shot phone-returned 5
 focused phone-returned
+# The work must survive the system ending the app.
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity
+shot phone-restored 10
+focused phone-restored
 # Phone rotated while running (the window must follow the new size).
 adb shell settings put system accelerometer_rotation 1
 adb emu rotate

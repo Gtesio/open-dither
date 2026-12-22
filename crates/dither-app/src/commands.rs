@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, St
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cmd {
+    New,
     OpenImage,
     OpenVideo,
     OpenProject,
@@ -105,6 +106,7 @@ pub fn all() -> Vec<Item> {
     let fx = t("Aggiungi effetto", "Add effect");
     let alg = t("Algoritmo", "Algorithm");
     let mut v = vec![
+        item(Cmd::New, file, t("Nuovo progetto", "New project")),
         item(Cmd::OpenImage, file, t("Apri immagine…", "Open image…")),
         item(Cmd::OpenVideo, file, t("Apri video…", "Open video…")),
         item(Cmd::OpenProject, file, t("Apri progetto…", "Open project…")),
@@ -213,6 +215,7 @@ pub fn enabled(app: &App, cmd: Cmd) -> bool {
 pub fn run(app: &mut App, cmd: Cmd) {
     log::debug!("command: {cmd:?}");
     match cmd {
+        Cmd::New => app.new_project(),
         Cmd::OpenImage => app.open_image(),
         Cmd::OpenVideo => app.open_video_dialog(),
         Cmd::OpenProject => app.open_project_dialog(),

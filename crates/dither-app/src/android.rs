@@ -2,7 +2,7 @@
 //! is `MainActivity` in `android/` (a `NativeActivity`); we call its methods over JNI.
 //!
 //! Files: opening goes through the system picker; the activity copies what was
-//! picked into the app cache and answers with real paths, so the rest of the app
+//! picked into the app's private storage and answers with real paths, so the rest of the app
 //! keeps working on paths. Saving needs no picker: files go to the shared folders
 //! (Pictures, Movies or Documents, under «Dither Forge»), which Android 11+ lets an
 //! app write without permissions (Android 8–10 ask for storage access at start).

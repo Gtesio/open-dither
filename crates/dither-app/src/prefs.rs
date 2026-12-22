@@ -10,6 +10,8 @@ pub struct Prefs {
     /// `error`, `warn`, `info`, `debug` or `trace`.
     pub log_level: String,
     pub last_open_dir: Option<PathBuf>,
+    /// Reopen the work of the last run at start (it is always saved, see `autosave`).
+    pub reopen_last: bool,
     /// Accent colour as RGB; None = the default ember orange.
     pub accent: Option<[u8; 3]>,
     /// Interface language; None = follow the system (Italian or English).
@@ -31,6 +33,7 @@ impl Default for Prefs {
             logging: false,
             log_level: "info".into(),
             last_open_dir: None,
+            reopen_last: true,
             accent: None,
             language: None,
             favorite_algorithms: Vec::new(),

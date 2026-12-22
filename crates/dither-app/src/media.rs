@@ -176,6 +176,17 @@ impl App {
         self.zoom = None;
     }
 
+    /// Start over: no image, default settings.
+    pub fn new_project(&mut self) {
+        self.close_media();
+        self.settings = dither_core::Settings::default();
+        self.light_focus = false;
+        self.selected_effect = None;
+        self.preset_name = None;
+        self.project_path = None;
+        self.status = t("Nuovo progetto", "New project").into();
+    }
+
     pub fn load_image(&mut self, ctx: &egui::Context, path: PathBuf) {
         if let Some((w, h, c)) = parse_canvas(&path) {
             self.new_canvas(ctx, w, h, c);
