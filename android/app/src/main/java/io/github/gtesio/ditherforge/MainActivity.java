@@ -87,6 +87,13 @@ public class MainActivity extends NativeActivity {
         super.onDestroy();
     }
 
+    /** Nothing here closes the app: when it happens, the log must say who asked. */
+    @Override
+    public void finish() {
+        Log.w(TAG, "finish", new Throwable());
+        super.finish();
+    }
+
     // --- Called from Rust ------------------------------------------------------------
 
     /** Opens the system picker; mimes is a comma-separated list such as "image/*,video/*". */

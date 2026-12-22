@@ -22,6 +22,7 @@ focused() {
 # Why the app stopped, if it did: crash or "not responding", with our thread's stack.
 why() {
   adb logcat -d -b all | grep -E "ANR in|Input dispatching|FATAL|Fatal signal|Reason:|panic|Force finishing" | tail -n 20
+  adb logcat -d -b main,crash,system | grep -iE "ditherforge|DitherForge|wgpu|vulkan" | tail -n 150
   adb logcat -d -b events | grep "$PKG" | tail -n 40
   adb root; adb wait-for-device; sleep 2
   adb shell "cat /data/anr/anr_* 2>/dev/null" | grep -A3000 "Cmd line: $PKG" | head -n 700
@@ -85,9 +86,13 @@ adb emu rotate
 shot tablet-landscape 8
 focused tablet-landscape
 # A change no manifest can declare makes Android recreate the activity: the app must come back.
-adb shell cmd overlay enable com.android.internal.display.cutout.emulation.tall
-shot recreated 15
-focused recreated
+# Several times, as it depends on timing.
+OVERLAY=com.android.internal.display.cutout.emulation.tall
+for i in 1 2 3; do
+  adb shell cmd overlay enable $OVERLAY; sleep 8; focused "recreated $i.1"
+  adb shell cmd overlay disable $OVERLAY; sleep 8; focused "recreated $i.2"
+done
+shot recreated 5
 adb logcat -d -s DitherForge:V | grep -c "recreated: restarting"
 adb shell pidof $PKG && echo "SMOKE: running" || { echo "SMOKE: not running"; FAILED=1; }
 adb logcat -d -s DitherForge:V AndroidRuntime:E libc:F DEBUG:F | tail -n 200

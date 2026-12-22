@@ -44,8 +44,9 @@ pub fn run(app: AndroidApp) {
         android_app: Some(app),
         ..Default::default()
     };
-    if let Err(e) = crate::run(options, None) {
-        logcat(6, &format!("eframe: {e}"));
+    match crate::run(options, None) {
+        Ok(()) => logcat(5, "the event loop ended"),
+        Err(e) => logcat(6, &format!("eframe: {e}")),
     }
 }
 
