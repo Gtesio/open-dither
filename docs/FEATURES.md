@@ -85,6 +85,7 @@ Status: ✅ done · 🟡 started · ⬜ not started
 | Keyframed (animatable) parameters: any number in the settings (algorithm, scale, adjustments, effects, ASCII, shapes), linear / smooth / step interpolation | ✅ |
 | Temporal effects: pattern that moves every N frames, glitch seeds that change every N frames | ✅ |
 | Temporal variation effect: blue noise / white noise / Bayer / gradient pattern that changes every frame (intensity, speed, scale) | ✅ |
+| Snow layer: pixelated, dithered snowfall that falls over time (amount, flake size, depth, softness, pixel size, pattern, colour, speed, wind, sway, seamless loop), before or after the dither | ✅ |
 | Animate a still image (duration and fps, keyframes, MP4/GIF/PNG-sequence export) | ✅ |
 | Pre-made animations: 8 built-in templates (reveal, ASCII reveal, fade out, pixel focus, glitch pulse, scrolling text, flare sweep, living light); importing an external project brings its animation | ✅ |
 

@@ -478,6 +478,7 @@ impl App {
 pub fn scaled_settings(settings: &Settings, f: f32) -> Settings {
     let mut settings = settings.clone();
     let f = f.max(1.0);
+    let full_scale = settings.scale.max(1) as f32;
     settings.scale = (settings.scale as f32 / f).round().max(1.0) as u32;
     settings.shapes.cell = (settings.shapes.cell as f32 / f).round().max(3.0) as u32;
     if let dither_core::Algorithm::Woodcut {
@@ -487,5 +488,54 @@ pub fn scaled_settings(settings: &Settings, f: f32) -> Settings {
         *spacing = (*spacing / f).max(2.0);
         *smoothing /= f;
     }
+    // Snow keeps the same flakes: only its cells shrink with the picture. Before the
+    // dither, the picture is already reduced by the pixel scale.
+    let work = match settings.active_mode() {
+        dither_core::Mode::Dither => f * settings.scale as f32 / full_scale,
+        _ => f,
+    };
+    for l in &mut settings.effects {
+        if let dither_core::Effect::Snow { pixel, .. } = &mut l.effect {
+            *pixel /= match l.stage {
+                dither_core::Stage::Before => work,
+                dither_core::Stage::After => f,
+            };
+        }
+    }
     settings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dither_core::{Effect, Layer, Stage};
+
+    #[test]
+    fn preview_snow_keeps_its_flakes() {
+        let snow = |stage| {
+            let effect = Effect::all()
+                .into_iter()
+                .find(|e| matches!(e, Effect::Snow { .. }))
+                .unwrap();
+            Layer {
+                stage,
+                ..Layer::new(effect)
+            }
+        };
+        let settings = Settings {
+            scale: 4,
+            effects: vec![snow(Stage::Before), snow(Stage::After)],
+            ..Default::default()
+        };
+        let cells: Vec<f32> = scaled_settings(&settings, 2.0)
+            .effects
+            .iter()
+            .map(|l| match l.effect {
+                Effect::Snow { pixel, .. } => pixel,
+                _ => unreachable!(),
+            })
+            .collect();
+        // Before the dither the picture has the same size as in the export.
+        assert_eq!(cells, [3.0, 1.5]);
+    }
 }

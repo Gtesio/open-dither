@@ -276,6 +276,7 @@ pub fn effect_label(e: &Effect) -> &'static str {
         Effect::Vhs { .. } => t("Tracking VHS", "VHS tracking"),
         Effect::Paint { .. } => t("Pittura (mixed media)", "Paint (mixed media)"),
         Effect::TemporalVariation { .. } => t("Variazione temporale", "Temporal variation"),
+        Effect::Snow { .. } => t("Neve", "Snow"),
     }
 }
 
@@ -1009,6 +1010,82 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
                 RichText::new(t(
                     "Si vede in riproduzione e nei video esportati: va lasciato «Prima del dithering».",
                     "Shows in playback and exported videos: keep it “Before dithering”.",
+                ))
+                .small()
+                .color(theme::TEXT_MUTED),
+            );
+        }
+        Effect::Snow {
+            pattern,
+            color,
+            opacity,
+            density,
+            size,
+            depth,
+            softness,
+            speed,
+            wind,
+            sway,
+            pixel,
+            loop_frames,
+            seed: s,
+            ..
+        } => {
+            use dither_core::dither::Matrix;
+            c |= slider_f32(ui, t("Quantità", "Amount"), density, 0.0..=1.0, 0.3, pct);
+            c |= slider_f32(ui, t("Fiocchi", "Flakes"), size, 1.0..=24.0, 4.0, num);
+            c |= slider_f32(ui, t("Profondità", "Depth"), depth, 0.0..=1.0, 0.8, pct);
+            c |= slider_f32(
+                ui,
+                t("Sfocatura", "Softness"),
+                softness,
+                0.0..=1.0,
+                0.4,
+                pct,
+            );
+            c |= slider_f32(ui, "Pixel", pixel, 1.0..=32.0, 3.0, px);
+            row(ui, "Pattern", |ui| {
+                egui::ComboBox::from_id_salt("snow-pattern")
+                    .width(150.0)
+                    .selected_text(catalog::matrix_label(*pattern))
+                    .show_ui(ui, |ui| {
+                        for m in [
+                            Matrix::Bayer2,
+                            Matrix::Bayer4,
+                            Matrix::Bayer8,
+                            Matrix::ClusterDot4,
+                            Matrix::BlueNoise,
+                            Matrix::WhiteNoise,
+                        ] {
+                            c |= ui
+                                .selectable_value(pattern, m, catalog::matrix_label(m))
+                                .changed();
+                        }
+                    });
+            });
+            c |= row(ui, t("Colore", "Colour"), |ui| {
+                widgets::hex_color(ui, color, dither_core::Rgb(255, 255, 255))
+            });
+            c |= slider_f32(ui, t("Opacità", "Opacity"), opacity, 0.0..=1.0, 1.0, pct);
+            c |= slider_f32(ui, t("Velocità", "Speed"), speed, 0.0..=12.0, 1.5, num);
+            c |= slider_f32(ui, t("Vento", "Wind"), wind, -8.0..=8.0, 0.3, num);
+            c |= slider_f32(ui, t("Ondeggiamento", "Sway"), sway, 0.0..=20.0, 2.0, num);
+            c |= slider_u32(
+                ui,
+                t("Ciclo continuo ogni", "Seamless loop every"),
+                loop_frames,
+                0..=600,
+                0,
+                |v| match v {
+                    0 => "off".into(),
+                    v => crate::trf!("{} fot.", "{} fr.", v),
+                },
+            );
+            c |= seed(ui, s);
+            ui.label(
+                RichText::new(t(
+                    "La neve cade in riproduzione e nei video o GIF esportati; su una foto, anima prima l'immagine. Per un ciclo perfetto metti qui il numero di fotogrammi dell'animazione. Spostata «Prima del dither» prende i colori della palette.",
+                    "Snow falls in playback and in exported videos or GIFs; on a photo, animate the image first. For a perfect loop, enter the animation's number of frames here. Moved “Before the dither”, it takes the palette's colours.",
                 ))
                 .small()
                 .color(theme::TEXT_MUTED),
