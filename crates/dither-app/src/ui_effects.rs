@@ -1182,8 +1182,8 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
             c |= seed(ui, s);
             ui.label(
                 RichText::new(t(
-                    "La neve cade in riproduzione e nei video o GIF esportati; su una foto, anima prima l'immagine. Per un ciclo perfetto metti qui il numero di fotogrammi dell'animazione. Spostata «Prima del dither» prende i colori della palette.",
-                    "Snow falls in playback and in exported videos or GIFs; on a photo, animate the image first. For a perfect loop, enter the animation's number of frames here. Moved “Before the dither”, it takes the palette's colours.",
+                    "La neve cade in riproduzione e nei video o GIF esportati; su una foto, anima prima l'immagine. Per un ciclo perfetto metti qui il numero di fotogrammi dell'animazione: con pochi fiocchi, un ciclo breve li rende più veloci. Spostata «Prima del dither» prende i colori della palette.",
+                    "Snow falls in playback and in exported videos or GIFs; on a photo, animate the image first. For a perfect loop, enter the animation's number of frames here: with few flakes, a short loop makes them faster. Moved “Before the dither”, it takes the palette's colours.",
                 ))
                 .small()
                 .color(theme::TEXT_MUTED),

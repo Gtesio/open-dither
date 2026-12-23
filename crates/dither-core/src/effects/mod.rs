@@ -948,7 +948,7 @@ mod tests {
 
     #[test]
     fn snow_closes_the_loop_without_a_jump() {
-        // One slow flake path: the frame after the last must continue the motion.
+        // A few flakes, at about one cell per frame: the frame after the last must continue the motion.
         let lit = |f: u32| {
             let mut img = Image::new(60, 60, [0, 0, 0, 255]);
             Effect::Snow {
@@ -966,7 +966,7 @@ mod tests {
                 wind: 0.0,
                 sway: 0.0,
                 pixel: 1.0,
-                loop_frames: 16,
+                loop_frames: 48,
                 seed: 1,
                 frame: f,
                 travel: None,
@@ -979,7 +979,7 @@ mod tests {
             v.sort();
             v
         };
-        for f in [7, 15] {
+        for f in [7, 47] {
             let (a, b) = (lit(f), lit(f + 1));
             assert!(!a.is_empty());
             for &(x, y) in a.iter().filter(|p| p.1 < 58) {

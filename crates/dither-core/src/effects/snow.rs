@@ -225,6 +225,10 @@ impl Snow<'_> {
         let area = 1.0 + 0.35 * size * size;
         let count = (fw * fh * self.density.clamp(0.0, 1.0) * 0.25 / area).ceil() as u32;
 
+        // Copies follow one another in a row: with few flakes around it would show, so
+        // sparse snow gets fewer copies and falls faster instead.
+        let max_copies = count / 40;
+
         let mut drawn = 0;
         let mut i = 0;
         while drawn < count {
@@ -233,7 +237,13 @@ impl Snow<'_> {
             let near = 1.0 - depth * (1.0 - rnd(3).powi(2));
             let k = 0.25 + 0.75 * near;
             let m = if loop_frames > 0 {
-                loop_motion(vx * k, vy * k, loop_frames, (fw, fh), count - drawn)
+                loop_motion(
+                    vx * k,
+                    vy * k,
+                    loop_frames,
+                    (fw, fh),
+                    max_copies.min(count - drawn),
+                )
             } else {
                 Motion {
                     vx: vx * k,
@@ -300,40 +310,49 @@ impl Snow<'_> {
     }
 }
 
-/// The motion closest to `(vx, vy)` cells per frame that closes the loop, if there is
-/// one: over a loop, all copies of a flake together cross the field `(fw, fh)` a whole
-/// number of times each way.
+/// The motion closest to `(vx, vy)` cells per frame that closes a loop of `frames`: over a
+/// loop, all copies of a flake together cross the field `(fw, fh)` a whole number of times
+/// each way.
 fn loop_motion(vx: f32, vy: f32, frames: u32, (fw, fh): (f32, f32), max_copies: u32) -> Motion {
     let n = frames as f32;
-    // Crossings per loop.
-    let (cx, cy) = (vx * n / fw, vy * n / fh);
     let dist = (vx * n).hypot(vy * n);
     if dist < 1e-3 {
         return Motion { vx, vy, copies: 1 };
     }
-    let mut best = (f32::MAX, 1.0, 0.0, 0.0);
+    let mut best = f32::MAX;
+    let mut motion = Motion { vx, vy, copies: 1 };
     for copies in 1..=max_copies.clamp(1, 64) {
         let c = copies as f32;
-        let (mut kx, mut ky) = ((cx * c).round(), (cy * c).round());
-        if kx == 0.0 && ky == 0.0 {
-            // Never stand still.
-            if cx.abs() > cy.abs() {
-                kx = cx.signum();
-            } else {
-                ky = cy.signum();
+        // With few copies, a faster flake may be the only one to keep the direction.
+        let hurry: &[f32] = if copies <= 4 {
+            &[1.0, 1.5, 2.0, 3.0]
+        } else {
+            &[1.0]
+        };
+        for q in hurry {
+            // Crossings by all copies in a loop; never none, the flake would stand still.
+            let (cx, cy) = (vx * n / fw * c * q, vy * n / fh * c * q);
+            let (mut kx, mut ky) = (cx.round(), cy.round());
+            if kx == 0.0 && ky == 0.0 {
+                if cx.abs() > cy.abs() {
+                    kx = cx.signum();
+                } else {
+                    ky = cy.signum();
+                }
+            }
+            let (dx, dy) = (kx * fw / c, ky * fh / c);
+            let turn = (vx * dy - vy * dx).atan2(vx * dx + vy * dy).abs();
+            let rush = (dx.hypot(dy) / dist).ln().abs();
+            let cost = 2.0 * turn + 0.5 * rush + 0.003 * c;
+            if cost < best {
+                best = cost;
+                motion = Motion {
+                    vx: dx / n,
+                    vy: dy / n,
+                    copies,
+                };
             }
         }
-        let miss = ((kx / c - cx) * fw).hypot((ky / c - cy) * fh) / dist;
-        // Few copies: a row of identical flakes shows.
-        let cost = miss + 0.003 * c;
-        if cost < best.0 {
-            best = (cost, c, kx, ky);
-        }
     }
-    let (_, c, kx, ky) = best;
-    Motion {
-        vx: kx * fw / c / n,
-        vy: ky * fh / c / n,
-        copies: c as u32,
-    }
+    motion
 }
