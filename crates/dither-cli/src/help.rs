@@ -55,6 +55,9 @@ OPTIONS
                          VALUE is JSON (numbers, true, \"text\"), else taken as text.
                          The path must exist: effects and algorithm parameters are only
                          there for the current ones, so add them with --settings first.
+                         Palette transparency: --set /remap/opacity=[0,1] makes colour 1
+                         transparent (one value 0..1 per colour, missing = 1). Kept in PNG
+                         and SVG; JPG flattens it onto black.
   -o, --output PATH      One input and one frame: the output file (format from its extension).
                          Otherwise a folder, created if needed. Default: next to each input.
   -f, --format FMT       png (default) | jpg | svg (vector) | txt (ASCII art).

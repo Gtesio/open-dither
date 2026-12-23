@@ -262,9 +262,15 @@ fn composite(img: &mut Image, buf: &Buf, mode: BlendMode, opacity: f32) {
             p[2] as f32 / 255.0,
         ];
         let m = mode.blend(b, [s[0], s[1], s[2]]);
+        // Over transparency the layer shows its own colour and makes the pixel visible.
+        let under = p[3] as f32 / 255.0;
+        let out_a = a + under * (1.0 - a);
         for c in 0..3 {
-            p[c] = ((b[c] + (m[c] - b[c]) * a).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let top = s[c] + (m[c] - s[c]) * under;
+            let v = (top * a + b[c] * under * (1.0 - a)) / out_a;
+            p[c] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
+        p[3] = (out_a * 255.0).round() as u8;
     }
 }
 

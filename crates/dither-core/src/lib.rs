@@ -234,11 +234,18 @@ fn render(mut work: Image, settings: &Settings) -> Image {
         Some(r) => (r, ColorMetric::Rgb),
         None => (&settings.palette, settings.metric),
     };
+    // ASCII and shapes blend their edges, so they take the opacity while drawing; dithers
+    // give exact palette colours and are faded afterwards.
+    let remap = (!settings.bypass.remap).then_some(&settings.remap);
+    let alpha = |c: Rgb| remap.map_or(255, |r| r.alpha_of(palette, c));
     let mut out = match settings.active_mode() {
         Mode::Dither => settings.algorithm.apply(&work, palette, metric),
-        Mode::Ascii => ascii::convert(&work, &settings.ascii, palette, metric)
-            .render(work.width(), work.height()),
-        Mode::Shapes => shapes::render(&work, &settings.shapes, palette, metric),
+        Mode::Ascii => ascii::convert(&work, &settings.ascii, palette, metric).render_faded(
+            work.width(),
+            work.height(),
+            &alpha,
+        ),
+        Mode::Shapes => shapes::render_faded(&work, &settings.shapes, palette, metric, &alpha),
         Mode::Clean => return work,
     };
     if let Some(r) = &ramp {
@@ -254,8 +261,11 @@ fn render(mut work: Image, settings: &Settings) -> Image {
             }
         }
     }
-    if !settings.bypass.remap {
-        settings.remap.apply(&settings.palette, &mut out);
+    if let Some(r) = remap {
+        if settings.active_mode() == Mode::Dither {
+            r.fade(&settings.palette, &mut out);
+        }
+        r.apply(&settings.palette, &mut out);
     }
     out
 }
@@ -368,5 +378,49 @@ mod ordered_tones_tests {
         s.palette = Palette::new("t", vec![b, g, r]);
         let out = process(&img, &s);
         assert_eq!(Rgb(out.get(0, 0)[0], out.get(0, 0)[1], out.get(0, 0)[2]), b);
+    }
+}
+
+#[cfg(test)]
+mod transparency_tests {
+    use super::*;
+
+    fn gradient() -> Image {
+        let mut img = Image::new(64, 32, [0, 0, 0, 255]);
+        for y in 0..32 {
+            for x in 0..64 {
+                let v = (x * 4) as u8;
+                img.set(x, y, [v, v, v, 255]);
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn a_faded_colour_becomes_transparent_in_every_mode() {
+        for mode in [Mode::Dither, Mode::Ascii, Mode::Shapes] {
+            for ordered_tones in [false, true] {
+                let mut s = Settings {
+                    mode,
+                    ordered_tones,
+                    scale: 2,
+                    ..Default::default()
+                };
+                let solid = process(&gradient(), &s);
+                assert!(solid.pixels().iter().all(|p| p[3] == 255), "{mode:?}");
+                // Black removed: what is left shows only white.
+                s.remap.set_opacity(0, 0.0);
+                let out = process(&gradient(), &s);
+                assert!(out.pixels().iter().any(|p| p[3] == 0), "{mode:?}");
+                // Glyph strokes are thin: antialiased pixels may never be fully opaque.
+                assert!(out.pixels().iter().any(|p| p[3] > 128), "{mode:?}");
+                assert!(
+                    out.pixels()
+                        .iter()
+                        .all(|p| p[3] == 0 || p[..3] == [255, 255, 255]),
+                    "{mode:?}"
+                );
+            }
+        }
     }
 }

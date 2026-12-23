@@ -1,4 +1,5 @@
-//! Colour remapping: replace chosen palette colours in the finished image.
+//! Colour remapping: replace chosen palette colours in the finished image, or fade them
+//! out to transparency.
 
 use crate::{Image, Palette, Rgb};
 use std::collections::HashMap;
@@ -80,11 +81,63 @@ pub fn hsl(c: Rgb) -> (f32, f32, f32) {
 pub struct Remap {
     pub entries: Vec<Option<Entry>>,
     pub ranges: Vec<RangeRule>,
+    /// Opacity 0..=1 of each palette colour (same index); missing means opaque.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub opacity: Vec<f32>,
 }
 
 impl Remap {
     pub fn is_identity(&self) -> bool {
-        self.ranges.is_empty() && self.entries.iter().all(|e| e.is_none())
+        !self.recolours() && !self.fades()
+    }
+
+    /// Whether any colour is replaced.
+    pub fn recolours(&self) -> bool {
+        !self.ranges.is_empty() || self.entries.iter().any(Option::is_some)
+    }
+
+    /// Whether any colour is less than fully opaque.
+    pub fn fades(&self) -> bool {
+        self.opacity.iter().any(|&o| o < 1.0)
+    }
+
+    /// Opacity of palette entry `i`, 0..=1.
+    pub fn opacity(&self, i: usize) -> f32 {
+        self.opacity.get(i).map_or(1.0, |o| o.clamp(0.0, 1.0))
+    }
+
+    pub fn set_opacity(&mut self, i: usize, o: f32) {
+        if self.opacity.len() <= i {
+            self.opacity.resize(i + 1, 1.0);
+        }
+        self.opacity[i] = o.clamp(0.0, 1.0);
+        while self.opacity.last() == Some(&1.0) {
+            self.opacity.pop();
+        }
+    }
+
+    /// Alpha (0..=255) of `c` when it is one of `palette`'s colours, else opaque.
+    pub fn alpha_of(&self, palette: &Palette, c: Rgb) -> u8 {
+        let i = palette.colors.iter().position(|&p| p == c);
+        (i.map_or(1.0, |i| self.opacity(i)) * 255.0).round() as u8
+    }
+
+    /// Multiply the alpha of every pixel that is exactly a palette colour by that colour's
+    /// opacity. Call before [`Remap::apply`], which changes the colours.
+    pub fn fade(&self, palette: &Palette, img: &mut Image) {
+        if !self.fades() {
+            return;
+        }
+        let mut map: HashMap<[u8; 3], u32> = HashMap::new();
+        for &c in &palette.colors {
+            map.entry([c.0, c.1, c.2])
+                .or_insert(self.alpha_of(palette, c) as u32);
+        }
+        for p in img.pixels_mut() {
+            if let Some(&a) = map.get(&[p[0], p[1], p[2]]) {
+                p[3] = ((p[3] as u32 * a + 127) / 255) as u8;
+            }
+        }
     }
 
     pub fn set(&mut self, i: usize, e: Option<Entry>) {
@@ -119,7 +172,7 @@ impl Remap {
 
     /// Replace the palette colours in `img` (pixels that are exactly a palette colour).
     pub fn apply(&self, palette: &Palette, img: &mut Image) {
-        if self.is_identity() {
+        if !self.recolours() {
             return;
         }
         let mut map: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
@@ -168,6 +221,22 @@ mod tests {
         rule.hue_from = 330.0;
         rule.hue_to = 30.0;
         assert!(rule.matches(Rgb(255, 0, 0)));
+    }
+
+    #[test]
+    fn fades_chosen_colours() {
+        let pal = Palette::black_white();
+        let mut img = Image::new(2, 1, [0, 0, 0, 255]);
+        img.set(1, 0, [255, 255, 255, 255]);
+        let mut r = Remap::default();
+        r.set_opacity(0, 0.0);
+        r.set_opacity(1, 0.5);
+        r.fade(&pal, &mut img);
+        assert_eq!(img.get(0, 0), [0, 0, 0, 0]);
+        assert_eq!(img.get(1, 0), [255, 255, 255, 128]);
+        r.set_opacity(0, 1.0);
+        r.set_opacity(1, 1.0);
+        assert!(r.is_identity() && r.opacity.is_empty());
     }
 
     #[test]
