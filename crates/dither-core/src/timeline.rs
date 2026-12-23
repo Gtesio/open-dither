@@ -128,7 +128,9 @@ impl Timeline {
     pub fn settings_at(&self, base: &Settings, frame: u32) -> Settings {
         let mut s = self.evaluate(base, frame, true);
         for l in &mut s.effects {
-            if let crate::Effect::TemporalVariation { frame: f, .. } = &mut l.effect {
+            if let crate::Effect::TemporalVariation { frame: f, .. }
+            | crate::Effect::Snow { frame: f, .. } = &mut l.effect
+            {
                 *f = frame;
             }
         }
@@ -201,6 +203,10 @@ fn reseed_all(v: &mut Value, step: u64) {
     };
     if let Some(Value::Array(effects)) = v.pointer_mut("/effects") {
         for e in effects {
+            // A new seed would make the flakes jump instead of fall.
+            if e.pointer("/effect/type").is_some_and(|t| t == "Snow") {
+                continue;
+            }
             if let Some(Value::Number(n)) = e.pointer_mut("/effect/seed") {
                 bump(n);
             }
@@ -484,6 +490,24 @@ mod tests {
         assert_ne!(a, b);
         let s = tl.settings_at(&base, 2);
         assert_ne!(s.effects, base.effects);
+    }
+
+    #[test]
+    fn snow_gets_the_frame_but_keeps_its_seed() {
+        let mut base = Settings::default();
+        let snow = Effect::all()
+            .into_iter()
+            .find(|e| matches!(e, Effect::Snow { .. }))
+            .unwrap();
+        base.effects.push(Layer::new(snow));
+        let tl = Timeline {
+            reseed_every: 1,
+            ..Default::default()
+        };
+        match tl.settings_at(&base, 7).effects[0].effect {
+            Effect::Snow { frame, seed, .. } => assert_eq!((frame, seed), (7, 1)),
+            _ => panic!(),
+        }
     }
 
     #[test]

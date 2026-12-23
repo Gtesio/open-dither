@@ -5,6 +5,7 @@
 mod glitch;
 mod glow;
 mod lens;
+mod snow;
 mod texture;
 
 use crate::Image;
@@ -258,6 +259,37 @@ pub enum Effect {
         #[cfg_attr(feature = "serde", serde(default))]
         frame: u32,
     },
+    /// Pixelated, dithered snowfall that falls over time. Lengths are in cells of `pixel`
+    /// pixels.
+    Snow {
+        /// Threshold pattern that breaks soft and distant flakes into dots.
+        pattern: crate::dither::Matrix,
+        /// `#rrggbb`.
+        color: String,
+        opacity: f32,
+        /// 0..1, amount of snow (covered area).
+        density: f32,
+        /// Diameter of the nearest flakes.
+        size: f32,
+        /// 0..1: how much smaller, slower and fainter distant flakes are.
+        depth: f32,
+        /// 0 = solid flakes, 1 = blurred.
+        softness: f32,
+        /// Fall per frame.
+        speed: f32,
+        /// Sideways drift per frame, > 0 to the right.
+        wind: f32,
+        /// Width of the side-to-side swing.
+        sway: f32,
+        /// Cell size in pixels.
+        pixel: f32,
+        /// Make the fall repeat seamlessly after this many frames (0 = never).
+        loop_frames: u32,
+        seed: u32,
+        /// Current frame, set by the timeline.
+        #[cfg_attr(feature = "serde", serde(default))]
+        frame: u32,
+    },
 }
 
 impl Effect {
@@ -410,6 +442,22 @@ impl Effect {
                 scale: 1.0,
                 frame: 0,
             },
+            Effect::Snow {
+                pattern: crate::dither::Matrix::Bayer4,
+                color: "#ffffff".into(),
+                opacity: 1.0,
+                density: 0.3,
+                size: 4.0,
+                depth: 0.8,
+                softness: 0.4,
+                speed: 1.5,
+                wind: 0.3,
+                sway: 2.0,
+                pixel: 3.0,
+                loop_frames: 0,
+                seed: 1,
+                frame: 0,
+            },
         ]
     }
 
@@ -438,6 +486,7 @@ impl Effect {
             Effect::Vhs { .. } => "VHS tracking",
             Effect::Paint { .. } => "Paint",
             Effect::TemporalVariation { .. } => "Temporal variation",
+            Effect::Snow { .. } => "Snow",
         }
     }
 
@@ -465,7 +514,7 @@ impl Effect {
             | Effect::Subtexture { .. }
             | Effect::Photocopy { .. }
             | Effect::Paint { .. } => Group::Texture,
-            Effect::TemporalVariation { .. } => Group::Animated,
+            Effect::TemporalVariation { .. } | Effect::Snow { .. } => Group::Animated,
         }
     }
 
@@ -645,6 +694,38 @@ impl Effect {
                 scale,
                 frame,
             } => texture::temporal(img, pattern, intensity, speed, scale, frame),
+            Effect::Snow {
+                pattern,
+                ref color,
+                opacity,
+                density,
+                size,
+                depth,
+                softness,
+                speed,
+                wind,
+                sway,
+                pixel,
+                loop_frames,
+                seed,
+                frame,
+            } => snow::Snow {
+                pattern,
+                color,
+                opacity,
+                density,
+                size,
+                depth,
+                softness,
+                speed,
+                wind,
+                sway,
+                pixel,
+                loop_frames,
+                seed,
+                frame,
+            }
+            .draw(img),
         }
     }
 }
@@ -805,6 +886,86 @@ mod tests {
         assert_ne!(at(3), at(4));
         let mean = at(5).pixels().iter().map(|p| p[0] as f32).sum::<f32>() / 1024.0;
         assert!((mean - 128.0).abs() < 2.0, "{mean}");
+    }
+
+    #[test]
+    fn snow_falls_and_loops() {
+        let at = |f: u32, looped: u32| {
+            let mut e = Effect::all().pop().unwrap();
+            let Effect::Snow {
+                frame,
+                loop_frames,
+                pixel,
+                ..
+            } = &mut e
+            else {
+                panic!("snow is the last effect")
+            };
+            (*frame, *loop_frames, *pixel) = (f, looped, 1.0);
+            let mut img = Image::new(120, 90, [0, 0, 0, 255]);
+            e.apply(&mut img);
+            img
+        };
+        assert_ne!(at(0, 0), at(5, 0));
+        for looped in [24, 90, 400] {
+            assert_eq!(at(3, looped), at(3 + looped, looped));
+            assert_ne!(at(0, looped), at(looped / 2, looped));
+        }
+        // The amount of snow stays steady, also across the end of a loop.
+        let lit = |i: Image| i.pixels().iter().filter(|p| p[0] == 255).count() as f32;
+        let mean = (0..90).step_by(9).map(|f| lit(at(f, 90))).sum::<f32>() / 10.0;
+        for f in (0..90).step_by(9) {
+            assert!((lit(at(f, 90)) / mean - 1.0).abs() < 0.35, "frame {f}");
+        }
+    }
+
+    #[test]
+    fn snow_closes_the_loop_without_a_jump() {
+        // One slow flake path: the frame after the last must continue the motion.
+        let lit = |f: u32| {
+            let mut img = Image::new(60, 60, [0, 0, 0, 255]);
+            Effect::Snow {
+                pattern: crate::dither::Matrix::Bayer4,
+                color: "#ffffff".into(),
+                opacity: 1.0,
+                density: 0.02,
+                size: 1.0,
+                depth: 0.0,
+                softness: 0.0,
+                speed: 1.0,
+                wind: 0.0,
+                sway: 0.0,
+                pixel: 1.0,
+                loop_frames: 16,
+                seed: 1,
+                frame: f,
+            }
+            .apply(&mut img);
+            let mut v: Vec<(u32, u32)> = (0..3600)
+                .map(|i| (i % 60, i / 60))
+                .filter(|&(x, y)| img.get(x, y)[0] == 255)
+                .collect();
+            v.sort();
+            v
+        };
+        for f in [7, 15] {
+            let (a, b) = (lit(f), lit(f + 1));
+            assert!(!a.is_empty());
+            for &(x, y) in a.iter().filter(|p| p.1 < 58) {
+                assert!(
+                    b.iter().any(|&(u, v)| u == x && v >= y && v <= y + 2),
+                    "flake {x},{y} vanished after frame {f}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn snow_shows_on_transparent_areas() {
+        let mut img = Image::new(80, 80, [9, 9, 9, 0]);
+        Effect::all().pop().unwrap().apply(&mut img);
+        assert!(img.pixels().contains(&[255, 255, 255, 255]));
+        assert!(img.pixels().contains(&[9, 9, 9, 0]));
     }
 
     #[test]
