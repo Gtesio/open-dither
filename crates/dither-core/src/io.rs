@@ -16,15 +16,11 @@ pub fn load(path: impl AsRef<Path>) -> Result<Image, ImageError> {
 pub fn save(img: &Image, path: impl AsRef<Path>) -> Result<(), ImageError> {
     if has_ext(path.as_ref(), &["jpg", "jpeg"]) {
         // JPEG has no alpha: flatten onto black.
-        let rgb: Vec<u8> = img
-            .as_rgba8()
-            .as_chunks::<4>()
-            .0
+        let flat = img.flatten_on_black();
+        let rgb: Vec<u8> = flat
+            .pixels()
             .iter()
-            .flat_map(|p| {
-                let a = p[3] as u32;
-                [0, 1, 2].map(|i| (p[i] as u32 * a / 255) as u8)
-            })
+            .flat_map(|p| [p[0], p[1], p[2]])
             .collect();
         return image::save_buffer(
             path,

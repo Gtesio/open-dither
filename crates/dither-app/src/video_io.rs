@@ -480,12 +480,21 @@ impl Sink {
 
     fn write(&mut self, frame: u32, img: &Image) -> Result<(), String> {
         match self {
-            Sink::Ffmpeg { stdin, .. } => stdin.write_all(img.as_rgba8()).map_err(|e| {
-                crate::trf!(
-                    "scrittura su ffmpeg non riuscita: {e}",
-                    "writing to ffmpeg failed: {e}"
-                )
-            }),
+            Sink::Ffmpeg { stdin, .. } => {
+                // MP4 has no alpha: flatten onto black, as for JPEG.
+                let flat = img
+                    .pixels()
+                    .iter()
+                    .any(|p| p[3] < 255)
+                    .then(|| img.flatten_on_black());
+                let img = flat.as_ref().unwrap_or(img);
+                stdin.write_all(img.as_rgba8()).map_err(|e| {
+                    crate::trf!(
+                        "scrittura su ffmpeg non riuscita: {e}",
+                        "writing to ffmpeg failed: {e}"
+                    )
+                })
+            }
             Sink::Gif { enc, delay, .. } => {
                 let mut f = gif_frame(img);
                 f.delay = *delay;
@@ -562,27 +571,52 @@ fn run_export(
 }
 
 /// An exact indexed GIF frame when the image has at most 256 colours (always true for
-/// plain dithering), otherwise a quantised one.
+/// plain dithering), otherwise a quantised one. GIF transparency is all or nothing: fully
+/// transparent pixels stay so, partly transparent ones are flattened onto black.
 fn gif_frame(img: &Image) -> gif::Frame<'static> {
     let (w, h) = (img.width() as u16, img.height() as u16);
+    let see_through = img.pixels().iter().any(|p| p[3] < 255);
+    let flat = see_through.then(|| {
+        let mut flat = img.flatten_on_black();
+        for (f, p) in flat.pixels_mut().iter_mut().zip(img.pixels()) {
+            if p[3] == 0 {
+                *f = [0; 4];
+            }
+        }
+        flat
+    });
+    let img = flat.as_ref().unwrap_or(img);
+    // Each frame is complete, so clear the previous one where this one has holes.
+    let dispose = if see_through {
+        gif::DisposalMethod::Background
+    } else {
+        gif::DisposalMethod::Keep
+    };
     let mut index = std::collections::HashMap::new();
     let mut palette: Vec<u8> = Vec::new();
+    let mut transparent = None;
     let mut buf = Vec::with_capacity(img.pixels().len());
     for p in img.pixels() {
-        let key = [p[0], p[1], p[2]];
+        // `None` is the transparent entry.
+        let key = (p[3] > 0).then_some([p[0], p[1], p[2]]);
         let next = index.len();
         if next >= 256 && !index.contains_key(&key) {
             let mut rgba = img.as_rgba8().to_vec();
-            return gif::Frame::from_rgba_speed(w, h, &mut rgba, 10);
+            let mut f = gif::Frame::from_rgba_speed(w, h, &mut rgba, 10);
+            f.dispose = dispose;
+            return f;
         }
         let i = *index.entry(key).or_insert_with(|| {
-            palette.extend_from_slice(&key);
+            palette.extend_from_slice(&key.unwrap_or_default());
+            if key.is_none() {
+                transparent = Some(next as u8);
+            }
             next
         });
         buf.push(i as u8);
     }
-    let mut f = gif::Frame::from_palette_pixels(w, h, buf, palette, None);
-    f.dispose = gif::DisposalMethod::Keep;
+    let mut f = gif::Frame::from_palette_pixels(w, h, buf, palette, transparent);
+    f.dispose = dispose;
     f
 }
 

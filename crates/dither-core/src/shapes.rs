@@ -435,6 +435,17 @@ impl ShapeSettings {
 }
 
 pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: ColorMetric) -> Image {
+    render_faded(input, s, palette, metric, &|_| 255)
+}
+
+/// [`render`] with the opacity of each colour given by `alpha`.
+pub(crate) fn render_faded(
+    input: &Image,
+    s: &ShapeSettings,
+    palette: &Palette,
+    metric: ColorMetric,
+    alpha: &dyn Fn(Rgb) -> u8,
+) -> Image {
     let cell = s.cell.max(3);
     let (dark, light) = palette.ink_and_paper();
     let (fg, mut bg) = if s.invert {
@@ -466,7 +477,7 @@ pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: Color
     };
     let tone = 2f32.powf(-s.tone.clamp(-3.0, 3.0));
     let (w, h) = (input.width(), input.height());
-    let mut out = Image::new(w, h, [bg.0, bg.1, bg.2, 255]);
+    let mut out = Image::new(w, h, [bg.0, bg.1, bg.2, alpha(bg)]);
     let ss: u32 = if s.crisp { 1 } else { 4 };
     let row_h = match s.layout {
         Layout::Square => cell as f32,
@@ -554,6 +565,7 @@ pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: Color
                     (hash(cx as i32, cy as i32, s.seed ^ 0xA5A5) * 2.0 - 1.0) * s.rotation_jitter;
             }
             let rot = rot.to_radians();
+            let col_alpha = alpha(col);
             let (cr, sn) = (rot.cos(), rot.sin());
             // Draw area: the shape may grow past its cell when scaled up.
             let reach = (half * (radius / 0.44).max(1.0) * 1.5).ceil();
@@ -585,19 +597,7 @@ pub fn render(input: &Image, s: &ShapeSettings, palette: &Palette, metric: Color
                     }
                     if hit > 0.0 {
                         let a = hit / (ss * ss) as f32;
-                        let cur = out.get(x, y);
-                        let mix =
-                            |f: u8, b: u8| (b as f32 + (f as f32 - b as f32) * a).round() as u8;
-                        out.set(
-                            x,
-                            y,
-                            [
-                                mix(col.0, cur[0]),
-                                mix(col.1, cur[1]),
-                                mix(col.2, cur[2]),
-                                255,
-                            ],
-                        );
+                        out.set(x, y, crate::image::over(col, col_alpha, a, out.get(x, y)));
                     }
                 }
             }

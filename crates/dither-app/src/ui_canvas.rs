@@ -126,6 +126,10 @@ pub fn canvas(app: &mut App, ui: &mut egui::Ui) {
             let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             let orig = app.tex_original.as_ref().map(|t| t.id());
             let res = app.tex_result.as_ref().map(|t| t.id()).or(orig);
+            // A checkerboard shows where removed colours left the result transparent.
+            if app.settings.remap.fades() && !app.settings.bypass.remap {
+                checkerboard(p, img_rect.intersect(area), img_rect.min);
+            }
             match (compare, orig, res) {
                 (Compare::Original, Some(o), _) => {
                     p.image(o, img_rect, uv, Color32::WHITE);
@@ -707,6 +711,32 @@ fn flat(t: &str) -> egui::Button<'_> {
         .fill(Color32::TRANSPARENT)
         .stroke(Stroke::NONE)
         .min_size(Vec2::splat(theme::hit(26.0)))
+}
+
+/// Grey squares of 8 points filling `rect`, aligned to `origin`.
+fn checkerboard(p: &egui::Painter, rect: Rect, origin: Pos2) {
+    if !rect.is_positive() {
+        return;
+    }
+    let id = egui::Id::unique("checkerboard");
+    let tex = p
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let (a, b) = (Color32::from_gray(58), Color32::from_gray(84));
+            let tex = p.ctx().load_texture(
+                "checkerboard",
+                egui::ColorImage::new([2, 2], vec![a, b, b, a]),
+                egui::TextureOptions::NEAREST_REPEAT,
+            );
+            p.ctx().data_mut(|d| d.insert_temp(id, tex.clone()));
+            tex
+        });
+    let uv = Rect::from_min_max(
+        ((rect.min - origin) / 16.0).to_pos2(),
+        ((rect.max - origin) / 16.0).to_pos2(),
+    );
+    p.image(tex.id(), rect, uv, Color32::WHITE);
 }
 
 #[cfg(test)]

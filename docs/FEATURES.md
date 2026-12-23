@@ -11,6 +11,7 @@ Status: ✅ done · 🟡 started · ⬜ not started
 |---|---|
 | Import PNG / JPG | ✅ |
 | Export PNG | ✅ |
+| Opacity per palette colour (100% solid, 0% removed): transparent PNG, PNG sequence and SVG; black in JPG and MP4; GIF keeps only the 0% colours transparent | ✅ |
 | Export SVG (full colour, or darkest colour only for print/embroidery) | ✅ |
 | Batch processing of a folder (PNG or SVG, with progress and cancel) | ✅ |
 | Import video (MP4, MOV, MKV, WebM, AVI, GIF) via ffmpeg | ✅ |

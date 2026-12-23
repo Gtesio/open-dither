@@ -110,7 +110,13 @@ impl App {
         if let Some(s) = pal.shares.as_mut() {
             mv(s, from, to);
         }
-        mv(&mut self.settings.remap.entries, from, to);
+        let remap = &mut self.settings.remap;
+        remap.entries.resize(n, None);
+        mv(&mut remap.entries, from, to);
+        remap.opacity.resize(n, 1.0);
+        mv(&mut remap.opacity, from, to);
+        // Drop the padding again.
+        remap.set_opacity(n - 1, remap.opacity(n - 1));
         let follow = |i: usize| moved_index(i, from, to);
         self.selected_swatch = moved_index(self.selected_swatch, from, to);
         self.highlight = self.highlight.map(follow);
