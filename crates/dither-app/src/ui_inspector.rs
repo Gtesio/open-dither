@@ -391,6 +391,7 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                 ));
             }
             if uses_palette && n > 0 {
+                crate::ui_remap::opacity_section(app, ui);
                 tonal_map(ui, &mut app.settings);
             }
             if uses_palette && n > 0 {

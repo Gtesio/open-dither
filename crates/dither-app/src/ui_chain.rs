@@ -434,8 +434,10 @@ fn chain(app: &mut App, ui: &mut egui::Ui) {
     }
     if !app.settings.remap.is_identity() {
         link(ui);
-        let n =
-            app.settings.remap.entries.iter().flatten().count() + app.settings.remap.ranges.len();
+        let remap = &app.settings.remap;
+        let n = remap.entries.iter().flatten().count()
+            + remap.ranges.len()
+            + remap.opacity.iter().filter(|&&o| o < 1.0).count();
         let mut on = !app.settings.bypass.remap;
         let r = step(
             ui,

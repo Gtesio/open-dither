@@ -29,7 +29,7 @@ pub fn svg_of(input: &Image, settings: &crate::Settings, colors: SvgColors) -> S
 /// Fully transparent pixels are skipped.
 pub fn svg(cells: &Image, cell_size: f32, colors: SvgColors) -> String {
     let (w, h) = (cells.width(), cells.height());
-    let mut paths: BTreeMap<[u8; 3], String> = BTreeMap::new();
+    let mut paths: BTreeMap<[u8; 4], String> = BTreeMap::new();
     for y in 0..h {
         let mut x = 0;
         while x < w {
@@ -44,7 +44,7 @@ pub fn svg(cells: &Image, cell_size: f32, colors: SvgColors) -> String {
                     SvgColors::Only(c) => [p[0], p[1], p[2]] == [c.0, c.1, c.2],
                 };
             if wanted {
-                let d = paths.entry([p[0], p[1], p[2]]).or_default();
+                let d = paths.entry(p).or_default();
                 let _ = write!(d, "M{x} {y}h{}v1h-{}z", end - x, end - x);
             }
             x = end;
@@ -58,9 +58,14 @@ pub fn svg(cells: &Image, cell_size: f32, colors: SvgColors) -> String {
         h as f32 * cell_size,
     );
     for (c, d) in paths {
+        let opacity = if c[3] < 255 {
+            format!(r#" fill-opacity="{:.3}""#, c[3] as f32 / 255.0)
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            r#"<path fill="{}" d="{d}"/>"#,
+            r#"<path fill="{}"{opacity} d="{d}"/>"#,
             Rgb(c[0], c[1], c[2]).to_hex()
         );
     }

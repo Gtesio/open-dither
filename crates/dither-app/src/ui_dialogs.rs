@@ -405,6 +405,25 @@ fn format_options(app: &mut App, ui: &mut egui::Ui) {
                     );
                 });
             }
+            if app.settings.remap.fades() && !app.settings.bypass.remap {
+                let warning = match app.export_format {
+                    ExportFormat::Jpg | ExportFormat::Mp4 => Some(t(
+                        "Questo formato non ha trasparenza: i colori rimossi diventano neri. \
+                         Per tenerla esporta in PNG.",
+                        "This format has no transparency: removed colours turn black. \
+                         Export as PNG to keep it.",
+                    )),
+                    ExportFormat::Gif => Some(t(
+                        "Nelle GIF restano trasparenti solo i colori allo 0%; quelli \
+                         parziali si scuriscono.",
+                        "GIFs keep only 0% colours transparent; partial ones get darker.",
+                    )),
+                    _ => None,
+                };
+                if let Some(w) = warning {
+                    note(ui, w);
+                }
+            }
             match app.export_format {
                 ExportFormat::Png | ExportFormat::Jpg => {}
                 ExportFormat::Mp4 => {

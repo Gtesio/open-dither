@@ -63,6 +63,19 @@ impl Image {
         self.pixels[(y as usize) * w + x as usize] = p;
     }
 
+    /// A copy composited onto black and fully opaque, for formats without transparency.
+    pub fn flatten_on_black(&self) -> Image {
+        let mut out = self.clone();
+        for p in &mut out.pixels {
+            let a = p[3] as u32;
+            for c in &mut p[..3] {
+                *c = (*c as u32 * a / 255) as u8;
+            }
+            p[3] = 255;
+        }
+        out
+    }
+
     /// Box-filter downscale by an integer `factor` (edge blocks may be partial).
     pub fn downscale(&self, factor: u32) -> Image {
         let f = factor.max(1);
@@ -142,4 +155,23 @@ impl Image {
             pixels,
         }
     }
+}
+
+/// `color` with opacity `alpha`, covering `coverage` (0..=1) of the pixel, painted over
+/// `under`. Alpha is straight (not premultiplied).
+pub(crate) fn over(color: crate::Rgb, alpha: u8, coverage: f32, under: [u8; 4]) -> [u8; 4] {
+    // The new colour takes the covered share of the pixel, hiding what was there.
+    let top = coverage * alpha as f32 / 255.0;
+    let kept = (1.0 - coverage) * under[3] as f32 / 255.0;
+    let a = top + kept;
+    if a <= 0.0 {
+        return [color.0, color.1, color.2, 0];
+    }
+    let mix = |f: u8, b: u8| (b as f32 + (f as f32 - b as f32) * (top / a)).round() as u8;
+    [
+        mix(color.0, under[0]),
+        mix(color.1, under[1]),
+        mix(color.2, under[2]),
+        (a * 255.0).round() as u8,
+    ]
 }

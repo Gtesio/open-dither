@@ -134,14 +134,62 @@ pub fn section(app: &mut App, ui: &mut egui::Ui) {
     if app.remap_advanced {
         changed |= ranges_ui(app, ui);
     }
-    if !app.settings.remap.is_identity()
-        && ui.button(t("Azzera mappatura", "Clear mapping")).clicked()
+    if app.settings.remap.recolours() && ui.button(t("Azzera mappatura", "Clear mapping")).clicked()
     {
-        app.settings.remap = Default::default();
+        app.settings.remap.entries.clear();
+        app.settings.remap.ranges.clear();
         changed = true;
     }
     if highlight != app.highlight {
         app.highlight = highlight;
+        changed = true;
+    }
+    if changed {
+        app.remap_dirty = true;
+    }
+}
+
+/// One opacity slider per palette colour: 100% shows the colour, 0% removes it.
+pub fn opacity_section(app: &mut App, ui: &mut egui::Ui) {
+    let colors = app.settings.palette.colors.clone();
+    if colors.is_empty() {
+        return;
+    }
+    let mut changed = false;
+    crate::widgets::overline(ui, t("Opacità dei colori", "Colour opacity"));
+    egui::ScrollArea::vertical()
+        .id_salt("opacity")
+        .max_height(theme::hit(24.0) * 8.0)
+        .show(ui, |ui| {
+            for (i, &c) in colors.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 4.0, col(c));
+                    let mut o = app.settings.remap.opacity(i) * 100.0;
+                    if ui
+                        .add(egui::Slider::new(&mut o, 0.0..=100.0).suffix("%").integer())
+                        .on_hover_text(t(
+                            "100%: colore pieno. 0%: colore rimosso, trasparente nei PNG",
+                            "100%: solid colour. 0%: colour removed, transparent in PNGs",
+                        ))
+                        .changed()
+                    {
+                        app.settings.remap.set_opacity(i, o / 100.0);
+                        changed = true;
+                    }
+                });
+            }
+        });
+    if app.settings.remap.fades()
+        && ui
+            .button(t("Tutti opachi", "All opaque"))
+            .on_hover_text(t(
+                "Riporta ogni colore al 100%",
+                "Set every colour back to 100%",
+            ))
+            .clicked()
+    {
+        app.settings.remap.opacity.clear();
         changed = true;
     }
     if changed {

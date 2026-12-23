@@ -309,8 +309,14 @@ impl AsciiArt {
 
     /// Render to an image of `width × height` (the grid is drawn from the top-left).
     pub fn render(&self, width: u32, height: u32) -> Image {
+        self.render_faded(width, height, &|_| 255)
+    }
+
+    /// [`render`](Self::render) with the opacity of each colour given by `alpha`.
+    pub(crate) fn render_faded(&self, width: u32, height: u32, alpha: &dyn Fn(Rgb) -> u8) -> Image {
         let bg = self.background;
-        let mut out = Image::new(width, height, [bg.0, bg.1, bg.2, 255]);
+        let under = [bg.0, bg.1, bg.2, alpha(bg)];
+        let mut out = Image::new(width, height, under);
         let atlas = GlyphAtlas::new(&self.font, self.cell_w, self.cell_h);
         let mut masks: HashMap<char, Vec<f32>> = Default::default();
         for (i, (&ch, &fg)) in self.chars.iter().zip(&self.colors).enumerate() {
@@ -322,6 +328,7 @@ impl AsciiArt {
                 (i as u32 / self.cols) * self.cell_h,
             );
             let mask = masks.entry(ch).or_insert_with(|| atlas.mask(ch));
+            let ink_alpha = alpha(fg);
             for y in 0..self.cell_h {
                 for x in 0..self.cell_w {
                     let (px, py) = (cx + x, cy + y);
@@ -330,13 +337,7 @@ impl AsciiArt {
                     }
                     let a = mask[(y * self.cell_w + x) as usize];
                     if a > 0.0 {
-                        let mix =
-                            |f: u8, b: u8| (b as f32 + (f as f32 - b as f32) * a).round() as u8;
-                        out.set(
-                            px,
-                            py,
-                            [mix(fg.0, bg.0), mix(fg.1, bg.1), mix(fg.2, bg.2), 255],
-                        );
+                        out.set(px, py, crate::image::over(fg, ink_alpha, a, under));
                     }
                 }
             }
