@@ -127,14 +127,48 @@ impl Timeline {
     /// passed to animated effects.
     pub fn settings_at(&self, base: &Settings, frame: u32) -> Settings {
         let mut s = self.evaluate(base, frame, true);
-        for l in &mut s.effects {
-            if let crate::Effect::TemporalVariation { frame: f, .. }
-            | crate::Effect::Snow { frame: f, .. } = &mut l.effect
-            {
-                *f = frame;
+        for (i, l) in s.effects.iter_mut().enumerate() {
+            match &mut l.effect {
+                crate::Effect::TemporalVariation { frame: f, .. } => *f = frame,
+                crate::Effect::Snow {
+                    frame: f,
+                    travel,
+                    speed,
+                    direction,
+                    wind,
+                    ..
+                } => {
+                    *f = frame;
+                    *travel = self.snow_travel(i, [*speed, *direction, *wind], frame);
+                }
+                _ => {}
             }
         }
         s
+    }
+
+    /// How far the snow of effect `i` has moved by `frame`, if its motion is keyframed:
+    /// the sum of every frame's step, so a change of speed or direction bends the paths
+    /// instead of moving the flakes elsewhere. `fixed` stands in for values without keys.
+    fn snow_travel(&self, i: usize, fixed: [f32; 3], frame: u32) -> Option<[f32; 2]> {
+        let tracks = ["speed", "direction", "wind"].map(|k| {
+            self.track(&format!("/effects/{i}/effect/{k}"))
+                .filter(|t| !t.keys.is_empty())
+        });
+        if tracks.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut sum = [0.0; 2];
+        for f in 0..frame {
+            let [speed, direction, wind] = std::array::from_fn(|k| {
+                tracks[k]
+                    .and_then(|t| t.value_at(f as f64, self.interp))
+                    .map_or(fixed[k], |v| v as f32)
+            });
+            let step = crate::effects::snow_velocity(speed, direction, wind);
+            sum = [sum[0] + step[0], sum[1] + step[1]];
+        }
+        Some(sum)
     }
 
     fn evaluate(&self, base: &Settings, frame: u32, reseed: bool) -> Settings {
@@ -507,6 +541,30 @@ mod tests {
         match tl.settings_at(&base, 7).effects[0].effect {
             Effect::Snow { frame, seed, .. } => assert_eq!((frame, seed), (7, 1)),
             _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn keyframed_snow_turns_around_without_jumping() {
+        let mut base = Settings::default();
+        base.effects.push(Layer::new(Effect::all().pop().unwrap()));
+        let mut tl = Timeline {
+            interp: Interp::Linear,
+            ..Default::default()
+        };
+        let travel = |tl: &Timeline, f| match tl.settings_at(&base, f).effects[0].effect {
+            Effect::Snow { travel, .. } => travel,
+            _ => panic!("snow is the last effect"),
+        };
+        assert_eq!(travel(&tl, 9), None);
+        let tr = tl.track_mut("/effects/0/effect/direction");
+        tr.set(0, 0.0);
+        tr.set(100, 180.0);
+        let y = |f| travel(&tl, f).unwrap()[1];
+        assert!(y(50) > 0.0);
+        assert!((y(101) - y(1)).abs() < 2.0, "back up again: {}", y(101));
+        for f in 0..120 {
+            assert!((y(f + 1) - y(f)).abs() <= 1.51, "frame {f}");
         }
     }
 

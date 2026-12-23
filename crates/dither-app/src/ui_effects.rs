@@ -6,7 +6,7 @@ use crate::i18n::t;
 use crate::theme::{self, Accent};
 use crate::widgets::fmt::{deg, num, pct, px, px_u};
 use crate::widgets::{self, check, row, seed, slider_f32, slider_u32};
-use dither_core::effects::{Axis, BlendMode, Group, Texture};
+use dither_core::effects::{Axis, BlendMode, FlakeShape, Group, Texture, SNOW_COLORS};
 use dither_core::{Effect, Layer, Stage};
 use eframe::egui::{self, RichText, Ui};
 
@@ -278,6 +278,56 @@ pub fn effect_label(e: &Effect) -> &'static str {
         Effect::TemporalVariation { .. } => t("Variazione temporale", "Temporal variation"),
         Effect::Snow { .. } => t("Neve", "Snow"),
     }
+}
+
+fn flake_label(f: FlakeShape) -> &'static str {
+    match f {
+        FlakeShape::Round => t("Tondi", "Round"),
+        FlakeShape::Crystal => t("Cristalli", "Crystals"),
+        FlakeShape::Heart => t("Cuori", "Hearts"),
+        FlakeShape::Star => t("Stelle", "Stars"),
+        FlakeShape::Diamond => t("Rombi", "Diamonds"),
+        FlakeShape::Square => t("Quadrati", "Squares"),
+        FlakeShape::Petal => t("Petali", "Petals"),
+    }
+}
+
+/// The colours mixed in the snow: the first is always there, the others come and go.
+fn flake_colors(ui: &mut Ui, first: &mut String, more: &mut Vec<String>) -> bool {
+    let white = dither_core::Rgb(255, 255, 255);
+    let mut c = false;
+    row(ui, t("Colori", "Colours"), |ui| {
+        ui.spacing_mut().interact_size.x = 22.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
+        // The row runs right to left.
+        if more.len() + 1 < SNOW_COLORS
+            && widgets::small_button(ui, "+")
+                .on_hover_text(t(
+                    "Aggiungi un colore: ogni fiocco ne prende uno a caso",
+                    "Add a colour: each flake takes one at random",
+                ))
+                .clicked()
+        {
+            const NEXT: [&str; SNOW_COLORS - 1] = [
+                "#ff5a7a", "#ffd166", "#4cc9f0", "#b794f6", "#a3e635", "#ff7a45", "#ff9ecf",
+            ];
+            more.push(NEXT[more.len()].into());
+            c = true;
+        }
+        if !more.is_empty()
+            && widgets::small_button(ui, "−")
+                .on_hover_text(t("Togli l'ultimo colore", "Remove the last colour"))
+                .clicked()
+        {
+            more.pop();
+            c = true;
+        }
+        for hex in more.iter_mut().rev() {
+            c |= widgets::hex_color(ui, hex, white);
+        }
+        c |= widgets::hex_color(ui, first, white);
+    });
+    c
 }
 
 fn texture_label(tex: Texture) -> &'static str {
@@ -1017,13 +1067,16 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
         }
         Effect::Snow {
             pattern,
+            shape,
             color,
+            more_colors,
             opacity,
             density,
             size,
             depth,
             softness,
             speed,
+            direction,
             wind,
             sway,
             pixel,
@@ -1032,7 +1085,34 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
             ..
         } => {
             use dither_core::dither::Matrix;
-            c |= slider_f32(ui, t("Quantità", "Amount"), density, 0.0..=1.0, 0.3, pct);
+            row(ui, t("Forma", "Shape"), |ui| {
+                let before = *shape;
+                egui::ComboBox::from_id_salt("snow-shape")
+                    .width(150.0)
+                    .selected_text(flake_label(*shape))
+                    .show_ui(ui, |ui| {
+                        for f in FlakeShape::ALL {
+                            c |= ui.selectable_value(shape, f, flake_label(f)).changed();
+                        }
+                    });
+                // Shapes need more cells and clean edges than plain dots to be readable.
+                if before == FlakeShape::Round && *shape != before && *size < 10.0 {
+                    (*size, *softness) = (10.0, 0.0);
+                }
+            });
+            // Squared scale: half of the slider is for sparse snow.
+            let mut amount = density.max(0.0).sqrt();
+            if slider_f32(
+                ui,
+                t("Quantità", "Amount"),
+                &mut amount,
+                0.0..=1.0,
+                0.3f32.sqrt(),
+                pct,
+            ) {
+                *density = amount * amount;
+                c = true;
+            }
             c |= slider_f32(ui, t("Fiocchi", "Flakes"), size, 1.0..=24.0, 4.0, num);
             c |= slider_f32(ui, t("Profondità", "Depth"), depth, 0.0..=1.0, 0.8, pct);
             c |= slider_f32(
@@ -1063,11 +1143,29 @@ fn effect_params(ui: &mut Ui, e: &mut Effect) -> bool {
                         }
                     });
             });
-            c |= row(ui, t("Colore", "Colour"), |ui| {
-                widgets::hex_color(ui, color, dither_core::Rgb(255, 255, 255))
-            });
+            c |= flake_colors(ui, color, more_colors);
             c |= slider_f32(ui, t("Opacità", "Opacity"), opacity, 0.0..=1.0, 1.0, pct);
             c |= slider_f32(ui, t("Velocità", "Speed"), speed, 0.0..=12.0, 1.5, num);
+            c |= slider_f32(
+                ui,
+                t("Direzione", "Direction"),
+                direction,
+                -180.0..=180.0,
+                0.0,
+                deg,
+            );
+            c |= row(ui, "", |ui| {
+                widgets::segmented(
+                    ui,
+                    direction,
+                    &[
+                        (0.0, t("Giù", "Down")),
+                        (180.0, t("Su", "Up")),
+                        (-90.0, t("Sinistra", "Left")),
+                        (90.0, t("Destra", "Right")),
+                    ],
+                )
+            });
             c |= slider_f32(ui, t("Vento", "Wind"), wind, -8.0..=8.0, 0.3, num);
             c |= slider_f32(ui, t("Ondeggiamento", "Sway"), sway, 0.0..=20.0, 2.0, num);
             c |= slider_u32(
