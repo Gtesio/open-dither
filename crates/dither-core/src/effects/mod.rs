@@ -8,6 +8,9 @@ mod lens;
 mod snow;
 mod texture;
 
+pub(crate) use snow::velocity as snow_velocity;
+pub use snow::{FlakeShape, MAX_COLORS as SNOW_COLORS};
+
 use crate::Image;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -264,8 +267,13 @@ pub enum Effect {
     Snow {
         /// Threshold pattern that breaks soft and distant flakes into dots.
         pattern: crate::dither::Matrix,
+        #[cfg_attr(feature = "serde", serde(default))]
+        shape: FlakeShape,
         /// `#rrggbb`.
         color: String,
+        /// Further colours: each flake takes one of them or `color` at random.
+        #[cfg_attr(feature = "serde", serde(default))]
+        more_colors: Vec<String>,
         opacity: f32,
         /// 0..1, amount of snow (covered area).
         density: f32,
@@ -275,8 +283,11 @@ pub enum Effect {
         depth: f32,
         /// 0 = solid flakes, 1 = blurred.
         softness: f32,
-        /// Fall per frame.
+        /// Distance per frame along `direction`.
         speed: f32,
+        /// Degrees: 0 = down, 90 = right, ±180 = up, -90 = left.
+        #[cfg_attr(feature = "serde", serde(default))]
+        direction: f32,
         /// Sideways drift per frame, > 0 to the right.
         wind: f32,
         /// Width of the side-to-side swing.
@@ -289,6 +300,10 @@ pub enum Effect {
         /// Current frame, set by the timeline.
         #[cfg_attr(feature = "serde", serde(default))]
         frame: u32,
+        /// Distance covered so far (right, down), set by the timeline when the speed,
+        /// direction or wind is keyframed. There is no seamless loop then.
+        #[cfg_attr(feature = "serde", serde(skip))]
+        travel: Option<[f32; 2]>,
     },
 }
 
@@ -444,19 +459,23 @@ impl Effect {
             },
             Effect::Snow {
                 pattern: crate::dither::Matrix::Bayer4,
+                shape: FlakeShape::Round,
                 color: "#ffffff".into(),
+                more_colors: Vec::new(),
                 opacity: 1.0,
                 density: 0.3,
                 size: 4.0,
                 depth: 0.8,
                 softness: 0.4,
                 speed: 1.5,
+                direction: 0.0,
                 wind: 0.3,
                 sway: 2.0,
                 pixel: 3.0,
                 loop_frames: 0,
                 seed: 1,
                 frame: 0,
+                travel: None,
             },
         ]
     }
@@ -696,34 +715,42 @@ impl Effect {
             } => texture::temporal(img, pattern, intensity, speed, scale, frame),
             Effect::Snow {
                 pattern,
+                shape,
                 ref color,
+                ref more_colors,
                 opacity,
                 density,
                 size,
                 depth,
                 softness,
                 speed,
+                direction,
                 wind,
                 sway,
                 pixel,
                 loop_frames,
                 seed,
                 frame,
+                travel,
             } => snow::Snow {
                 pattern,
+                shape,
                 color,
+                more_colors,
                 opacity,
                 density,
                 size,
                 depth,
                 softness,
                 speed,
+                direction,
                 wind,
                 sway,
                 pixel,
                 loop_frames,
                 seed,
                 frame,
+                travel,
             }
             .draw(img),
         }
@@ -921,24 +948,28 @@ mod tests {
 
     #[test]
     fn snow_closes_the_loop_without_a_jump() {
-        // One slow flake path: the frame after the last must continue the motion.
+        // A few flakes, at about one cell per frame: the frame after the last must continue the motion.
         let lit = |f: u32| {
             let mut img = Image::new(60, 60, [0, 0, 0, 255]);
             Effect::Snow {
                 pattern: crate::dither::Matrix::Bayer4,
+                shape: FlakeShape::Round,
                 color: "#ffffff".into(),
+                more_colors: Vec::new(),
                 opacity: 1.0,
                 density: 0.02,
                 size: 1.0,
                 depth: 0.0,
                 softness: 0.0,
                 speed: 1.0,
+                direction: 0.0,
                 wind: 0.0,
                 sway: 0.0,
                 pixel: 1.0,
-                loop_frames: 16,
+                loop_frames: 48,
                 seed: 1,
                 frame: f,
+                travel: None,
             }
             .apply(&mut img);
             let mut v: Vec<(u32, u32)> = (0..3600)
@@ -948,7 +979,7 @@ mod tests {
             v.sort();
             v
         };
-        for f in [7, 15] {
+        for f in [7, 47] {
             let (a, b) = (lit(f), lit(f + 1));
             assert!(!a.is_empty());
             for &(x, y) in a.iter().filter(|p| p.1 < 58) {
@@ -958,6 +989,126 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every lit pixel of a few white flakes, as (x, y).
+    fn snow_pixels(edit: impl Fn(&mut Effect)) -> Vec<(i32, i32)> {
+        let mut e = Effect::all().pop().unwrap();
+        if let Effect::Snow {
+            pixel,
+            density,
+            depth,
+            softness,
+            wind,
+            sway,
+            ..
+        } = &mut e
+        {
+            (*pixel, *density, *depth, *softness) = (1.0, 0.004, 0.0, 0.0);
+            (*wind, *sway) = (0.0, 0.0);
+        }
+        edit(&mut e);
+        let mut img = Image::new(100, 100, [0, 0, 0, 255]);
+        e.apply(&mut img);
+        (0..10_000)
+            .map(|i| (i % 100, i / 100))
+            .filter(|&(x, y)| img.get(x as u32, y as u32)[0] > 0)
+            .collect()
+    }
+
+    #[test]
+    fn snow_moves_along_its_direction() {
+        for (angle, dx, dy) in [(0.0, 0, 6), (90.0, 6, 0), (180.0, 0, -6), (-90.0, -6, 0)] {
+            let at = |f: u32| {
+                snow_pixels(|e| {
+                    if let Effect::Snow {
+                        direction,
+                        speed,
+                        frame,
+                        ..
+                    } = e
+                    {
+                        (*direction, *speed, *frame) = (angle, 2.0, f);
+                    }
+                })
+            };
+            let (a, b) = (at(0), at(3));
+            // A cell of slack: positions are rounded to the grid.
+            let inside = |v: i32| (10..90).contains(&v);
+            let mut seen = 0;
+            for &(x, y) in a.iter().filter(|p| inside(p.0) && inside(p.1)) {
+                seen += 1;
+                assert!(
+                    b.iter()
+                        .any(|q| (q.0 - x - dx).abs() <= 1 && (q.1 - y - dy).abs() <= 1),
+                    "{angle}°: {x},{y}"
+                );
+            }
+            assert!(seen > 0, "{angle}°");
+        }
+    }
+
+    #[test]
+    fn sparse_snow_loops_in_any_direction() {
+        for angle in [0.0, 35.0, 180.0, -120.0] {
+            let at = |f: u32| {
+                snow_pixels(|e| {
+                    if let Effect::Snow {
+                        direction,
+                        loop_frames,
+                        frame,
+                        shape,
+                        ..
+                    } = e
+                    {
+                        (*direction, *loop_frames, *frame) = (angle, 60, f);
+                        *shape = FlakeShape::Heart;
+                    }
+                })
+            };
+            // The step across the end of the loop is as small as any other.
+            for f in [20, 59] {
+                let (a, b) = (at(f), at(f + 1));
+                for &(x, y) in a
+                    .iter()
+                    .filter(|p| (8..92).contains(&p.0) && (8..92).contains(&p.1))
+                {
+                    assert!(
+                        b.iter()
+                            .any(|q| (q.0 - x).abs() <= 4 && (q.1 - y).abs() <= 4),
+                        "{angle}°, frame {f}: {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn snow_mixes_colours() {
+        let mut e = Effect::all().pop().unwrap();
+        if let Effect::Snow {
+            color, more_colors, ..
+        } = &mut e
+        {
+            *color = "#ff0000".into();
+            *more_colors = vec!["#00ff00".into(), "#0000ff".into()];
+        }
+        let mut img = Image::new(200, 200, [0, 0, 0, 255]);
+        e.apply(&mut img);
+        for c in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]] {
+            assert!(img.pixels().contains(&c), "{c:?}");
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn snow_saved_before_shapes_still_loads() {
+        let e = Effect::all().pop().unwrap();
+        let mut v = serde_json::to_value(&e).unwrap();
+        for k in ["shape", "more_colors", "direction"] {
+            v.as_object_mut().unwrap().remove(k).unwrap();
+        }
+        assert_eq!(serde_json::from_value::<Effect>(v).unwrap(), e);
     }
 
     #[test]
